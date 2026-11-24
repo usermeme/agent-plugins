@@ -14,6 +14,11 @@
       "name": "terse",
       "source": "./plugins/terse",
       "description": "Always-on output style: short replies instead of essays, and no code comments unless you ask for them."
+    },
+    {
+      "name": "switchboard",
+      "source": "./plugins/switchboard",
+      "description": "Run all your Claude sessions from one operator session on your phone: it receives every session's final reply, messages sessions back, answers their dialogs and opens new sessions in tmux."
     }
   ]
 }
