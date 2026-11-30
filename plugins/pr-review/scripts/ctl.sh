@@ -323,7 +323,7 @@ round_once() {
   s_load
 
   if [ "$p_state" != OPEN ]; then
-    remove_worktree; rm -f "$(s_file)" "$home/pending/$key"
+    remove_worktree; rm -f "$(s_file)" "$home/pending/$key" "$home/logs/$key.json" "$home/logs/$key.err"
     o_status=CLOSED; o_note="the PR is $(lc "$p_state")"; return 0
   fi
   if [ "$(pj .viewer)" != "$(pj .author)" ]; then
@@ -414,6 +414,11 @@ round_once() {
   if [ -z "$s_session" ]; then
     reviewer "/pr-review:review tool=$PRR" "" || true
   fi
+
+  # Keep the last run's raw output per PR: it is what explains an ERROR.
+  mkdir -p "$home/logs"
+  cp "$tmp/claude.json" "$home/logs/$key.json" 2>/dev/null || true
+  cp "$tmp/claude.err" "$home/logs/$key.err" 2>/dev/null || true
 
   local sid summary
   sid=$(jq -r '.session_id // ""' "$tmp/claude.json" 2>/dev/null || true)
