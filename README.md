@@ -6,6 +6,7 @@ A personal [Claude Code](https://claude.com/claude-code) plugin marketplace.
 |---|---|
 | [`pr-review`](plugins/pr-review) | Automatic review loop for your own GitHub PRs: reviews each PR, sends findings to the Claude session that opened it, and re-reviews every push until all threads are resolved. |
 | [`terse`](plugins/terse) | Always-on output style: short replies instead of essays, and no code comments unless you ask for them. Replaces your selected output style while enabled. |
+| [`switchboard`](plugins/switchboard) | Run all your Claude sessions from your phone: one operator session receives every session's final reply, messages sessions back, answers their dialogs and opens new sessions in tmux. |
 
 ## Install
 
@@ -14,6 +15,7 @@ In Claude Code:
 ```
 /plugin marketplace add usermeme/agent-plugins
 /plugin install pr-review@usermeme
+/plugin install switchboard@usermeme
 ```
 
 Or from a terminal, in one step:

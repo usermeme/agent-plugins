@@ -103,6 +103,8 @@ model and effort there don't apply to it. Use the two variables above.
 - **State:** small JSON files under `~/.claude/pr-review`: the last GitHub snapshot, a log
   of pushes made by your sessions, and per PR the last reviewed commit and the counters.
   If it is deleted, the plugin recovers the last reviewed commit from its signed comments.
+  `logs/` keeps the raw output of each PR's last reviewer run, for when a round ends in
+  `ERROR`.
 - **Processes:** the watcher (a shell loop). Nothing else runs between rounds.
 
 ## Security
