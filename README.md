@@ -1,54 +1,103 @@
 # agent-plugins
 
-A personal [Claude Code](https://claude.com/claude-code) plugin marketplace.
+A personal multi-agent plugin & skills marketplace using each agent's native installation tools (no third-party CLI wrapper, no build step).
 
-| Plugin | What it does |
-|---|---|
-| [`pr-review`](plugins/pr-review) | Automatic review loop for your own GitHub PRs: reviews each PR, sends findings to the Claude session that opened it, and re-reviews every push until all threads are resolved. |
-| [`terse`](plugins/terse) | Always-on output style: short replies instead of essays, and no code comments unless you ask for them. Replaces your selected output style while enabled. |
-| [`switchboard`](plugins/switchboard) | Run all your Claude sessions from your phone: one operator session receives every session's final reply, messages sessions back, answers their dialogs and opens new sessions in tmux. |
+| Plugin | Claude Code | Antigravity | Pi | What it does |
+|---|---|---|---|---|
+| [`skills`](plugins/skills) | ✅ | ✅ | ✅ | 10 engineering skills (`code-standards`, `agentic-workflow`, `advising`, `testing`, `debugging`, `code-review`, `git-hygiene`, `worktree`, `sql-and-migrations`, `refactoring`). |
+| [`terse`](plugins/terse) | ✅ | ✅ | ✅ | Always-on concise style: short replies instead of essays, and no code comments unless you ask for them. |
+| [`pr-review`](plugins/pr-review) | ✅ | — | — | Automatic review loop for your own GitHub PRs: reviews each PR, sends findings to the session that opened it, and re-reviews every push until all threads are resolved. |
 
 ## Install
+
+### Claude Code
 
 In Claude Code:
 
 ```
 /plugin marketplace add usermeme/agent-plugins
+/plugin install skills@usermeme
+/plugin install terse@usermeme
 /plugin install pr-review@usermeme
-/plugin install switchboard@usermeme
 ```
 
-Or from a terminal, in one step:
+Or from a terminal:
 
 ```bash
+claude plugin install skills --marketplace usermeme/agent-plugins
+claude plugin install terse --marketplace usermeme/agent-plugins
 claude plugin install pr-review --marketplace usermeme/agent-plugins
 ```
 
-The repo is private. Claude Code clones it with your normal git credentials, so you need
-read access via SSH or `gh auth`.
-
-Sessions that are already running pick up a new plugin's hooks only after a restart.
-
-## Update
+Update:
 
 ```bash
 claude plugin marketplace update usermeme
 ```
 
-## Develop
+### Antigravity
 
-Try a change without installing:
+Clone this repo locally and register it once in `~/.gemini/config/plugins.json`:
 
-```bash
-claude --plugin-dir ./plugins/pr-review
+```json
+{
+  "entries": [
+    {
+      "path": "~/git/usermeme/agent-plugins/plugins",
+      "exclude": ["pr-review"]
+    }
+  ]
+}
 ```
 
-Validate before you push:
+Or install individual plugins directly:
 
 ```bash
-claude plugin validate .
-claude plugin validate plugins/pr-review
+agy plugin install ~/git/usermeme/agent-plugins/plugins/skills
+agy plugin install ~/git/usermeme/agent-plugins/plugins/terse
 ```
 
-Add a plugin: create `plugins/<name>/.claude-plugin/plugin.json`, then list it in
-[`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json).
+Update with `git pull` in your clone (or re-run `agy plugin install`).
+
+### Pi Agent
+
+Install individual plugins directly from GitHub via subpath fragments:
+
+```bash
+pi install git:github.com/usermeme/agent-plugins#plugins/skills
+pi install git:github.com/usermeme/agent-plugins#plugins/terse
+```
+
+Or declare them in `~/.pi/agent/settings.json`:
+
+```json
+{
+  "packages": [
+    { "source": "git:github.com/usermeme/agent-plugins", "subpath": "plugins/skills" },
+    { "source": "git:github.com/usermeme/agent-plugins", "subpath": "plugins/terse" }
+  ]
+}
+```
+
+## Layout
+
+Each plugin under `plugins/<name>/` is a self-contained root that all platforms can load natively:
+
+```text
+plugins/<name>/
+├── .claude-plugin/plugin.json        # Claude manifest (points to ./shared/skills & ./claude/)
+├── .antigravity-plugin/plugin.json   # Antigravity manifest (points to ./shared/skills)
+├── package.json                      # Pi manifest (points to ./shared/skills & ./pi/)
+├── rules/                            # Always-on rules (Antigravity convention; shared with Pi/Claude)
+├── shared/                           # Portable skills, scripts, and shared files
+├── claude/                           # Claude-only hooks, output-styles, scripts
+└── pi/                               # Pi-only TypeScript extensions
+```
+
+## Develop & Validate
+
+```bash
+./scripts/validate.sh
+```
+
+Runs JSON checks, `terse` rule parity + hook smoke test, Pi manifest path checks, `agy plugin validate --strict`, `claude plugin validate`, and all plugin test suites.
