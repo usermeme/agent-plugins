@@ -1,0 +1,8 @@
+{
+  "name": "debugging",
+  "version": "0.1.0",
+  "description": "Systematic root-cause debugging (reproduce, observe, hypothesize, falsify). Use when investigating a bug, failing or flaky test, unexpected behavior, or after a failed fix attempt.",
+  "author": {
+    "name": "Raman Yankovich"
+  }
+}

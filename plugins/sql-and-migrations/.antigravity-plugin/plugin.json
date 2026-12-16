@@ -1,0 +1,8 @@
+{
+  "name": "sql-and-migrations",
+  "version": "0.1.0",
+  "description": "Database discipline for zero-downtime migrations, DDL locks, schema constraints, and production queries. Use when writing SQL, altering schemas, creating migrations, or tuning slow queries.",
+  "author": {
+    "name": "Raman Yankovich"
+  }
+}

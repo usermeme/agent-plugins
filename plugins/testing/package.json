@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-testing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Test design, boundary mocking, level selection, and flakiness prevention. Use when writing, modifying, or reviewing tests, adding test coverage, or writing a regression test.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}

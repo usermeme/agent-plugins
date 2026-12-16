@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-worktree",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Automated management of bare git worktrees, .env/config file syncing, and devcontainer overrides. Use when converting or cloning repos to bare worktrees, adding/removing worktrees, or configuring copied files.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}

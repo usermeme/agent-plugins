@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-agentic-workflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Operating discipline for autonomous coding agents (clarify, plan, track, verify, report). Use at the start of ambiguous or multi-file tasks that require planning or user decisions.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}
