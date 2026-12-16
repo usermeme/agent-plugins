@@ -1,0 +1,11 @@
+{
+  "name": "skills",
+  "version": "0.1.0",
+  "description": "Engineering skills for coding standards, workflow discipline, advising, testing, debugging, code review, git hygiene, worktrees, SQL migrations, and refactoring.",
+  "author": {
+    "name": "Raman Yankovich"
+  },
+  "skills": [
+    "./shared/skills"
+  ]
+}
