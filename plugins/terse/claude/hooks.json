@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/subagent-context.sh\"",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/claude/subagent-context.sh\"",
             "timeout": 10
           }
         ]

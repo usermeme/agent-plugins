@@ -1,0 +1,15 @@
+{
+  "name": "@usermeme/pi-terse",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Always-on concise style: short replies instead of essays, and no code comments unless you ask for them.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./pi/index.ts"
+    ]
+  }
+}
