@@ -1,6 +1,6 @@
 ---
 name: listen
-description: Start the pr-review listener in this session. It watches your open GitHub PRs, runs a headless reviewer for each new PR, push or reply, and passes the result to the Claude or Antigravity session that pushed the PR, until the PR is clean, merged or closed. Invoked with /pr-review:listen or /listen.
+description: Start the pr-review listener in this session. It watches your open GitHub PRs, runs a headless reviewer for each new PR, push or reply, and passes the result to the session that pushed the PR, until the PR is clean, merged or closed.
 disable-model-invocation: true
 ---
 
