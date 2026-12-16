@@ -16,14 +16,17 @@
 #         CLOSED       the PR is merged or closed; its worktree and state are gone
 #         NO-CHECKOUT  no local checkout of the PR's repo was found
 #         ERROR        see `note`; nothing was recorded, the next event tries again
+#   ctl.sh deliver <origin> <message>
+#                             deliver review findings to an Antigravity conversation (agy:<id>)
 #   ctl.sh stop <pr_url>      forget a PR: remove its worktree and state
 #   ctl.sh reset <pr_url>     zero the stop counters (the user said to continue)
 #   ctl.sh sweep              forget every tracked PR that is no longer open
 #   ctl.sh status             one line per tracked PR
 #
-# Environment: PR_REVIEW_MAX_ROUNDS (10; 0 = no cap), PR_REVIEW_MODEL, PR_REVIEW_EFFORT,
-# PR_REVIEW_MAX_BUDGET_USD, PR_REVIEW_TIMEOUT (seconds per round, 1800),
-# PR_REVIEW_MAX_PARALLEL (3), PR_REVIEW_SEARCH_ROOTS (~/git, colon-separated).
+# Environment: PR_REVIEW_BACKEND (claude|agy, auto-detected), PR_REVIEW_MAX_ROUNDS (10; 0 = no cap),
+# PR_REVIEW_MODEL, PR_REVIEW_EFFORT, PR_REVIEW_MAX_BUDGET_USD, PR_REVIEW_TIMEOUT (seconds per round, 1800),
+# PR_REVIEW_DELIVER_TIMEOUT (seconds per delivery turn, 600), PR_REVIEW_MAX_PARALLEL (3),
+# PR_REVIEW_SEARCH_ROOTS (~/git, colon-separated).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -32,6 +35,14 @@ PRR="$here/prr.sh"
 plugin_root=$(cd "$here/.." && pwd)
 pushes="$home/pushes.jsonl"
 max_rounds="${PR_REVIEW_MAX_ROUNDS:-10}"
+backend="${PR_REVIEW_BACKEND:-}"
+if [ -z "$backend" ]; then
+  if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
+    backend=agy
+  else
+    backend=claude
+  fi
+fi
 tmp=""
 
 sessions() { claude agents --json 2>/dev/null || echo '[]'; }
@@ -111,14 +122,21 @@ pushed_by_session() {
   attr_lines | jq -e -s --arg h "$1" 'any(.[]; (.head_sha // "") == $h)' >/dev/null
 }
 
-# resolve_origin: the live session that last pushed to this PR -> o_origin (name or "-")
+# resolve_origin: the live session that last pushed to this PR -> o_origin (name, agy:<id>, or "-")
 resolve_origin() {
-  local sid n
+  local sid ag n
   sid=$(attr_lines | jq -r -s 'last | .session_id // ""')
+  ag=$(attr_lines | jq -r -s 'last | .agent // ""')
   [ -n "$sid" ] || sid="$s_origin_sid"
   s_origin_sid="$sid"
   o_origin="-"
   [ -n "$sid" ] || return 0
+  if [ "$ag" = agy ] || { [ -z "$ag" ] && [ "$backend" = agy ]; }; then
+    if [ "$sid" != "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+      o_origin="agy:$sid"
+    fi
+    return 0
+  fi
   n=$(sessions | jq -r --arg id "$sid" '[.[] | select(.sessionId == $id) | .name // ""][0] // ""' 2>/dev/null || true)
   [ -z "$n" ] || o_origin="$n"
 }
@@ -263,12 +281,23 @@ with_timeout() {
 }
 
 # reviewer <prompt> <session id to resume, or "">: one headless run in $wt.
-#   --restricted      file tools are confined to the worktree, and the repo's own
-#                     settings, hooks and MCP servers are not loaded
-#   dontAsk + rules   the only shell commands are the exact prr.sh forms; the only
-#                     writable file is .pr-review/actions.json
+#   claude: --restricted + dontAsk + exact allowedTools
+#   agy:    --sandbox + PreToolUse guard hook (PR_REVIEW_GUARD_WT / PR_REVIEW_GUARD_PRR)
 reviewer() {
   local args
+  : > "$tmp/claude.json"
+  if [ "$backend" = agy ]; then
+    args=(-p --output-format json --sandbox --dangerously-skip-permissions
+          --print-timeout "${PR_REVIEW_TIMEOUT:-1800}s")
+    if [ -n "${PR_REVIEW_MODEL:-}" ]; then args+=(--model "$PR_REVIEW_MODEL"); fi
+    if [ -n "${PR_REVIEW_EFFORT:-}" ]; then args+=(--effort "$PR_REVIEW_EFFORT"); fi
+    if [ -n "$2" ]; then args+=(--resume "$2"); fi
+    ( cd "$wt" && PR_REVIEW_GUARD_WT="$wt" PR_REVIEW_GUARD_PRR="$PRR" \
+        with_timeout "${PR_REVIEW_TIMEOUT:-1800}" agy "${args[@]}" -- "$1" \
+        < /dev/null > "$tmp/claude.json" 2> "$tmp/claude.err" ) || return 1
+    [ "$(jq -r '.is_error // false' "$tmp/claude.json" 2>/dev/null)" = false ]
+    return
+  fi
   args=(-p --restricted --strict-mcp-config --output-format json --permission-mode dontAsk
         --plugin-dir "$plugin_root" --tools "Read,Glob,Grep,Bash,Write,Edit,Skill")
   if [ -d "$HOME/.claude/skills" ]; then args+=(--add-dir "$HOME/.claude/skills"); fi
@@ -279,7 +308,6 @@ reviewer() {
   args+=(--allowedTools "Read" "Glob" "Grep" "Skill" "Edit(//$wt/.pr-review/**)"
          "Bash($PRR context)" "Bash($PRR diff)" "Bash($PRR diff --since)" "Bash($PRR diff --names)"
          "Bash($PRR log)" "Bash($PRR log --since)" "Bash($PRR submit)")
-  : > "$tmp/claude.json"
   ( cd "$wt" && with_timeout "${PR_REVIEW_TIMEOUT:-1800}" claude "${args[@]}" -- "$1" \
       < /dev/null > "$tmp/claude.json" 2> "$tmp/claude.err" ) || return 1
   [ "$(jq -r '.is_error // false' "$tmp/claude.json" 2>/dev/null)" = false ]
@@ -412,7 +440,11 @@ round_once() {
   fi
   # No conversation to resume: a fresh one picks up everything it needs from `context`.
   if [ -z "$s_session" ]; then
-    reviewer "/pr-review:review tool=$PRR" "" || true
+    if [ "$backend" = agy ]; then
+      reviewer "Load and follow $plugin_root/skills/review/SKILL.md with argument tool=$PRR" "" || true
+    else
+      reviewer "/pr-review:review tool=$PRR" "" || true
+    fi
   fi
 
   # Keep the last run's raw output per PR: it is what explains an ERROR.
@@ -421,7 +453,7 @@ round_once() {
   cp "$tmp/claude.err" "$home/logs/$key.err" 2>/dev/null || true
 
   local sid summary
-  sid=$(jq -r '.session_id // ""' "$tmp/claude.json" 2>/dev/null || true)
+  sid=$(jq -r '.session_id // .conversationId // .conversation_id // ""' "$tmp/claude.json" 2>/dev/null || true)
   if [ "$(jq -r '.id // ""' "$gitdir/pr-review-result.json" 2>/dev/null)" != "$id" ]; then
     o_note="the reviewer ended without submitting ($(jq -r '.result // empty' "$tmp/claude.json" 2>/dev/null | tail -1 | cut -c1-200)$(head -1 "$tmp/claude.err" 2>/dev/null | cut -c1-200))"
     # Keep the conversation: the next event resumes it, and prr.sh won't repeat what it
@@ -519,6 +551,17 @@ cmd_run() {
   emit
 }
 
+cmd_deliver() {
+  local origin="$1" msg="$2" cid
+  cid="${origin#agy:}"
+  [ -n "$cid" ] || die "empty conversation id"
+  if [ "$cid" = "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
+    die "refusing to deliver to the listener's own conversation"
+  fi
+  with_timeout "${PR_REVIEW_DELIVER_TIMEOUT:-600}" \
+    agy -p --resume "$cid" --mode auto -- "$msg" < /dev/null
+}
+
 cmd_stop() {
   parse_pr "$1"
   s_load
@@ -557,8 +600,9 @@ cmd_status() {
 }
 
 case "${1:-}" in
-  run)    [ $# -ge 2 ] || die "usage: ctl.sh run <pr_url> [reason]"; cmd_run "$2" "${3:-new-sha}" ;;
-  stop)   [ $# -eq 2 ] || die "usage: ctl.sh stop <pr_url>"; cmd_stop "$2" ;;
+  run)     [ $# -ge 2 ] || die "usage: ctl.sh run <pr_url> [reason]"; cmd_run "$2" "${3:-new-sha}" ;;
+  deliver) [ $# -eq 3 ] || die "usage: ctl.sh deliver <origin> <message>"; cmd_deliver "$2" "$3" ;;
+  stop)    [ $# -eq 2 ] || die "usage: ctl.sh stop <pr_url>"; cmd_stop "$2" ;;
   reset)  [ $# -eq 2 ] || die "usage: ctl.sh reset <pr_url>"; cmd_reset "$2" ;;
   sweep)  cmd_sweep ;;
   status) cmd_status ;;

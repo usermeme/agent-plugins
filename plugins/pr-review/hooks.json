@@ -1,0 +1,30 @@
+{
+  "pr-review-push": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/on-bash.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "pr-review-reviewer-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/reviewer-guard.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
