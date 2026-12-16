@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-git-hygiene",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Commit, branch, pull-request, and history-safety discipline. Use when committing, writing commit messages, creating branches, opening or describing PRs, or rebasing/rewriting history.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./shared/skills"
+    ]
+  }
+}

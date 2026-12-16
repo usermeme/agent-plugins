@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-code-standards",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foundational coding standards (SOLID, clean code, naming, modularity, error handling) plus TypeScript, React, and layout references. Use whenever writing or modifying code in any language — features, fixes, refactors, scripts, or tests.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./shared/skills"
+    ]
+  }
+}

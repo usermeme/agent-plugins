@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-refactoring",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Behavior-preserving code restructuring with characterization tests and small, reversible steps. Use when refactoring, extracting modules, renaming across files, or paying down tech debt.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./shared/skills"
+    ]
+  }
+}

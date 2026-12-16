@@ -1,0 +1,14 @@
+{
+  "name": "@usermeme/pi-advising",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Second-opinion protocol using an independent agent on the smartest available model. Use for hard-to-reverse design choices, adversarial verification of findings, or stuck debugging loops.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./shared/skills"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "refactoring",
+  "version": "0.1.0",
+  "description": "Behavior-preserving code restructuring with characterization tests and small, reversible steps. Use when refactoring, extracting modules, renaming across files, or paying down tech debt.",
+  "author": {
+    "name": "Raman Yankovich"
+  },
+  "skills": [
+    "./shared/skills"
+  ]
+}
