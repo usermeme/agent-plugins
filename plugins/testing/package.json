@@ -8,7 +8,7 @@
   ],
   "pi": {
     "skills": [
-      "./shared/skills"
+      "./skills"
     ]
   }
 }

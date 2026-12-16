@@ -4,8 +4,5 @@
   "description": "Code review methodology with verified failure scenarios, severity ranking, and security checks. Use when reviewing a pull request, diff, or branch, or when asked for feedback on code.",
   "author": {
     "name": "Raman Yankovich"
-  },
-  "skills": [
-    "./shared/skills"
-  ]
+  }
 }

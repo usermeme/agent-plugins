@@ -4,8 +4,5 @@
   "description": "Second-opinion protocol using an independent agent on the smartest available model. Use for hard-to-reverse design choices, adversarial verification of findings, or stuck debugging loops.",
   "author": {
     "name": "Raman Yankovich"
-  },
-  "skills": [
-    "./shared/skills"
-  ]
+  }
 }

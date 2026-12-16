@@ -4,8 +4,5 @@
   "description": "Automated management of bare git worktrees, .env/config file syncing, and devcontainer overrides. Use when converting or cloning repos to bare worktrees, adding/removing worktrees, or configuring copied files.",
   "author": {
     "name": "Raman Yankovich"
-  },
-  "skills": [
-    "./shared/skills"
-  ]
+  }
 }

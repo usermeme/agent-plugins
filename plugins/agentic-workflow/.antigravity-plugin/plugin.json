@@ -4,8 +4,5 @@
   "description": "Operating discipline for autonomous coding agents (clarify, plan, track, verify, report). Use at the start of ambiguous or multi-file tasks that require planning or user decisions.",
   "author": {
     "name": "Raman Yankovich"
-  },
-  "skills": [
-    "./shared/skills"
-  ]
+  }
 }

@@ -93,11 +93,12 @@ Each plugin under `plugins/<name>/` is a self-contained root that all platforms 
 
 ```text
 plugins/<name>/
-├── .claude-plugin/plugin.json        # Claude manifest (points to ./shared/skills & ./claude/)
-├── .antigravity-plugin/plugin.json   # Antigravity manifest (points to ./shared/skills)
-├── package.json                      # Pi manifest (points to ./shared/skills & ./pi/)
+├── .claude-plugin/plugin.json        # Claude manifest (auto-discovers ./skills; points to ./claude/)
+├── .antigravity-plugin/plugin.json   # Antigravity manifest (auto-discovers ./skills & ./rules)
+├── package.json                      # Pi manifest (points to ./skills & ./pi/)
+├── skills/                           # Portable Agent Skills (SKILL.md)
+├── scripts/                          # Shared scripts
 ├── rules/                            # Always-on rules (Antigravity convention; shared with Pi/Claude)
-├── shared/                           # Portable skills, scripts, and shared files
 ├── claude/                           # Claude-only hooks, output-styles, scripts
 └── pi/                               # Pi-only TypeScript extensions
 ```

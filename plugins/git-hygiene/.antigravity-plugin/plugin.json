@@ -4,8 +4,5 @@
   "description": "Commit, branch, pull-request, and history-safety discipline. Use when committing, writing commit messages, creating branches, opening or describing PRs, or rebasing/rewriting history.",
   "author": {
     "name": "Raman Yankovich"
-  },
-  "skills": [
-    "./shared/skills"
-  ]
+  }
 }
