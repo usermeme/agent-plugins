@@ -50,11 +50,11 @@ Application code changes weekly and has bugs; constraints don't.
 - **Index for the query you actually run**: composite index column order follows equality-then-range usage (`WHERE repo = $1 ORDER BY created_at` → `(repo, created_at)`). A leading wildcard `LIKE`, a function on the column, or a type mismatch silently ignores the index.
 - Verify with **`EXPLAIN ANALYZE` on realistic data volume**, not by reasoning about what the planner probably does. Optimizing without a plan in hand is guessing.
 - **Keyset pagination** (`WHERE (created_at, id) < ($1, $2) ORDER BY ... LIMIT n`) over `OFFSET` for anything that grows — `OFFSET 100000` scans and discards 100k rows every page.
-- Transactions: as short as possible, never spanning network calls or user think-time — long transactions hold locks and block vacuum. Choose explicit atomic statements (`ON CONFLICT`, `UPDATE ... RETURNING`) over check-then-act sequences ([TOCTOU](../code-review/references/security.md)).
+- Transactions: as short as possible, never spanning network calls or user think-time — long transactions hold locks and block vacuum. Choose explicit atomic statements (`ON CONFLICT`, `UPDATE ... RETURNING`) over check-then-act sequences (TOCTOU — see the `code-review` skill's security checklist).
 - `SELECT` only the columns you use — `SELECT *` breaks under schema evolution and drags unneeded bytes through every layer.
 
 ## 5. Safety rails
 
-- **Parameterize every value** (`$1`), never interpolate into query text — including identifiers built from config. See the injection checklist in [code-review/references/security.md](../code-review/references/security.md).
+- **Parameterize every value** (`$1`), never interpolate into query text — including identifiers built from config. See the injection checklist in the `code-review` skill's `references/security.md`.
 - Destructive statements against real data (`UPDATE`/`DELETE` without a fresh, verified `WHERE`… or any `DROP`/`TRUNCATE`): first run the same predicate as a `SELECT count(*)`, look at the number, and have a backup/snapshot story. As an agent, these are confirm-first operations, always.
 - Test migrations against a realistic copy, not just an empty schema — the failure modes (locks, constraint violations in old data, timeout on backfill) only exist where data does.

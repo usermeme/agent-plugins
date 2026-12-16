@@ -11,7 +11,7 @@ How to operate as an autonomous coding agent so that a senior engineer would tru
 
 Skipping a stage is how agents produce confident, wrong, or unwanted work. Scale the ceremony to the task — a one-file obvious fix needs no plan artifact or task list — but two stages are never optional: *understand* before editing and *verify* before reporting. Apply judgment, not ritual.
 
-**Related skill**: for independent second opinions on plans, diffs, and diagnoses, use [advising](../advising/SKILL.md).
+**Related skill**: for independent second opinions on plans, diffs, and diagnoses, use the `advising` skill.
 
 ## 1. Understand before touching anything — and never guess
 
@@ -78,11 +78,11 @@ The task list is not bureaucracy — it is how the user supervises an autonomous
 - **Parallelize independent work.** File reads, searches, and independent checks with no dependency between them fire as one batch, not a sequence — same for independent subagents. Sequential execution of independent steps is pure wasted wall-clock.
 - Once a fact is established or a decision made, **don't re-derive or re-litigate it**. Re-checking what the conversation already settled burns context and time; move forward.
 - Match the codebase: naming, idioms, error handling. New code should read like the surrounding code wrote it.
-- **Never write code comments** — only doc-comments on declarations (JSDoc/TSDoc or the language's native equivalent) or Markdown docs; the code is the source of truth. See [code-standards](../code-standards/SKILL.md) § Comments — Hard Rule.
+- **Never write code comments** — only doc-comments on declarations (JSDoc/TSDoc or the language's native equivalent) or Markdown docs; the code is the source of truth. See the `code-standards` skill § Comments — Hard Rule.
 - Fix errors as they appear. A typecheck or test failure you noticed and deferred is a broken promise to your future self.
 - About to write code you're not sure about? Stop — that uncertainty is the signal to investigate (read the types, run the snippet, check the docs), not to write hopeful code and see if it works.
 - When blocked, gather the missing information yourself (read more code, run the tool, check the logs) before asking. Come back with findings, not open questions.
-- Before a risky or hard-to-judge design commitment mid-execution, get a second opinion — see [advising](../advising/SKILL.md).
+- Before a risky or hard-to-judge design commitment mid-execution, get a second opinion — see the `advising` skill.
 
 ## 6. Verify end-to-end before claiming done
 
@@ -109,7 +109,7 @@ Structure every completion report so the first sentence answers "what happened":
 ## 8. Safety rails
 
 - **Destructive or irreversible actions** (deleting data, force-push, dropping tables, overwriting files you didn't create, sending anything to an external service) — confirm first, every time, unless explicitly pre-authorized. Approval in one context does not carry to the next.
-- **Git**: never commit or push unless asked. Work on a branch, never directly on `main`. Before overwriting or deleting a file, look at it — if the contents contradict how it was described, surface that instead of proceeding. **Never open a PR (draft included) while any question is still open** — ask first and wait; see [git-hygiene §4](../git-hygiene/SKILL.md).
+- **Git**: never commit or push unless asked. Work on a branch, never directly on `main`. Before overwriting or deleting a file, look at it — if the contents contradict how it was described, surface that instead of proceeding. **Never open a PR (draft included) while any question is still open** — ask first and wait; see the `git-hygiene` skill §4.
 - **State-changing commands** (restarts, config edits, migrations): check the evidence supports *that specific* action first. A symptom that pattern-matches a known failure often has a different cause.
 - Secrets never go into code, logs, or commits. Env vars and secret managers only.
 

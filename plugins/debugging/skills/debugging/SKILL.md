@@ -13,7 +13,7 @@ Every shortcut around this loop has the same failure mode: a change that makes t
 
 ## 1. Reproduce before anything else
 
-A bug you can't trigger on demand can't be verified as fixed. First deliverable is a **minimal, deterministic reproduction** — ideally a failing test, because it doubles as the regression test later ([testing](../testing/SKILL.md)).
+A bug you can't trigger on demand can't be verified as fixed. First deliverable is a **minimal, deterministic reproduction** — ideally a failing test, because it doubles as the regression test later (see the `testing` skill).
 
 - Shrink it: remove every input, flag, and step that doesn't change the outcome. The smaller the repro, the fewer places the bug can hide.
 - Can't reproduce? That is itself evidence — the trigger lives in the difference between your environment and the failing one (data, timing, config, version, concurrency). Enumerate those differences and test them; don't fix blind.
@@ -49,7 +49,7 @@ Two failed fix attempts is the tripwire. At that point your context is contamina
 
 1. Revert to a clean state (uncommitted experiments out).
 2. Write down what you *know* (observed) vs what you've *assumed* (never verified). Test the assumptions — the bug usually lives in that second column.
-3. Bring in fresh eyes with clean context: brief an independent agent with the symptoms and the code only — **not** your failed attempts or your theory — and compare its diagnosis with yours. See [advising](../advising/SKILL.md), fresh-context debugging.
+3. Bring in fresh eyes with clean context: brief an independent agent with the symptoms and the code only — **not** your failed attempts or your theory — and compare its diagnosis with yours. See the `advising` skill, fresh-context debugging.
 4. Widen the frame: is the bug actually upstream of where you're looking (bad input accepted earlier, wrong data written long before it's read)?
 
 ## 6. After the fix
