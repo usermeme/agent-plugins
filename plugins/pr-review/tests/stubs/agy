@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Stub `agy` for tests/run.sh.
+#   agy -p --resume <cid> --mode auto -- <msg>   records delivery call
+#   agy -p --output-format json ...              plays the reviewer via $STUB/reviewer.sh
+set -u
+printf 'agy %s\n' "$*" | tr '\n' ' ' >> "$STUB/calls.log"; echo >> "$STUB/calls.log"
+if [ -n "${PR_REVIEW_GUARD_WT:-}" ]; then
+  printf 'guard wt=%s prr=%s\n' "$PR_REVIEW_GUARD_WT" "${PR_REVIEW_GUARD_PRR:-}" >> "$STUB/guard.log"
+fi
+for arg in "$@"; do
+  if [ "$arg" = "--mode" ]; then
+    [ -f "$STUB/deliver-fail" ] && exit 1
+    echo "delivered"
+    exit 0
+  fi
+done
+n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
+[ -f "$STUB/reviewer.sh" ] && bash "$STUB/reviewer.sh" >> "$STUB/reviewer.out" 2>&1
+printf '{"conversationId":"agy-sess-%s","is_error":false,"result":"done"}\n' "$n"
