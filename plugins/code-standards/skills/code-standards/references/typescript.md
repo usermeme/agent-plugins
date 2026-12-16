@@ -74,8 +74,8 @@ createInfraBotKey({ sharedApis });
 ```
 
 - A **family** is the functions a reader sees side by side: the factories of one module tree, the handlers of one router, the mappers of one feature. When unsure, a shared prefix in one module tree is a family.
-- When any member grows a third parameter, convert the whole family in the same PR, with the sibling conversion in its own `refactor:` commit before the feature ([refactoring](../../refactoring/SKILL.md) §3). Make the change easy, then make the easy change.
-- For a published or external API, deprecate the positional form first instead of breaking consumers ([refactoring](../../refactoring/SKILL.md) §5).
+- When any member grows a third parameter, convert the whole family in the same PR, with the sibling conversion in its own `refactor:` commit before the feature (see the `refactoring` skill §3). Make the change easy, then make the easy change.
+- For a published or external API, deprecate the positional form first instead of breaking consumers (see the `refactoring` skill §5).
 - A function with no inputs stays `createWif()`: an empty props object adds nothing.
 
 ### Exceptions

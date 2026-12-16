@@ -7,7 +7,7 @@ description: Code review methodology with verified failure scenarios, severity r
 
 A review has two jobs, in strict priority order: **catch what would hurt in production** (bugs, data loss, security, broken contracts), and **protect the codebase's long-term shape** (conventions, patterns, maintainability). Everything else — phrasing, style opinions, cleverness — is noise that dilutes those two signals.
 
-**Precedence**: the project's own conventions define "correct style" here. Review against what the codebase establishes ([code-standards](../code-standards/SKILL.md) where the project has no opinion), not against personal preference.
+**Precedence**: the project's own conventions define "correct style" here. Review against what the codebase establishes (or the `code-standards` skill where the project has no opinion), not against personal preference.
 
 ## 1. Verify before asserting — the cardinal rule
 
@@ -15,7 +15,7 @@ A plausible-but-wrong finding costs more than a missed one: the author burns tim
 
 - **Read beyond the diff.** Open the surrounding function, the callers, the type definitions. Most false positives come from reviewing hunks in isolation — the "missing null check" is three lines above the hunk.
 - **Construct the failure scenario.** A real finding names concrete inputs or state that produce the wrong outcome ("if two webhooks arrive within the TTL window, both pass the lock check because…"). If you cannot construct the scenario, you have a suspicion, not a finding — phrase it as a question instead.
-- For high-stakes claims (security, data loss, "this will corrupt X"), run an adversarial pass: genuinely try to refute your own finding, or have an independent agent try using the smartest model available — see [advising](../advising/SKILL.md). Post only what survives.
+- For high-stakes claims (security, data loss, "this will corrupt X"), run an adversarial pass: genuinely try to refute your own finding, or have an independent agent try using the smartest model available — see the `advising` skill. Post only what survives.
 
 ## 2. Severity — rank it, and don't cry wolf
 
@@ -35,7 +35,7 @@ Inflating severity to get attention works exactly once. A review whose criticals
 - Security issues — walk [references/security.md](references/security.md) for any diff touching input handling, auth, queries, secrets, or file/network access.
 - **Reinvention**: the change introduces a new pattern or utility where the codebase already has one. Cite the existing one by path — that citation is what makes the comment actionable rather than an opinion.
 - Contract drift: the diff doesn't do what the PR/ticket says, does only part of it, or silently does more. State what's missing or extra explicitly.
-- Missing tests for the new behavior — and weak tests: assertions that can't fail, mocks verifying mocks ([testing](../testing/SKILL.md)).
+- Missing tests for the new behavior — and weak tests: assertions that can't fail, mocks verifying mocks (see the `testing` skill).
 
 **Let go:**
 - Style a formatter/linter should own. If it matters, the fix is CI config, not a review comment.
@@ -56,10 +56,10 @@ A ten-comment review where three matter teaches authors to skim. Cap the nits; k
 ## 5. Review the whole change, not just the lines
 
 - **Tests**: do they exercise the new behavior and its edges, or just inflate coverage?
-- **Migrations/config/infra** files in the diff get the same scrutiny as code — a bad migration is the most expensive line in most PRs (see [sql-and-migrations](../sql-and-migrations/SKILL.md) if present).
+- **Migrations/config/infra** files in the diff get the same scrutiny as code — a bad migration is the most expensive line in most PRs (see the `sql-and-migrations` skill if present).
 - **Blast radius**: who calls the changed function? Does the diff change behavior for callers not visible in it?
 - **Docs and contracts**: if the change alters an API/event shape, are the schema, docs, and consumers updated?
 
 ## 6. Model selection — use the smartest model available
 
-When delegating review tasks or spawning review subagents, always select the highest-capability reasoning model available (e.g., `Model: "pro"` in Antigravity or the top-tier reasoning model in Claude Code) rather than inheriting a fast/lightweight model — weaker models hallucinate false positives and miss subtle concurrency or security flaws (see [advising](../advising/SKILL.md)).
+When delegating review tasks or spawning review subagents, always select the highest-capability reasoning model available (e.g., `Model: "pro"` in Antigravity or the top-tier reasoning model in Claude Code) rather than inheriting a fast/lightweight model — weaker models hallucinate false positives and miss subtle concurrency or security flaws (see the `advising` skill).
