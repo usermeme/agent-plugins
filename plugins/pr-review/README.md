@@ -33,11 +33,18 @@ A later push to a finished PR starts a fresh review of the new commits.
 
 ## Install
 
+**Claude Code:**
 ```bash
 claude plugin install pr-review --marketplace usermeme/agent-plugins
 ```
 
-Restart running sessions so the hook loads in them.
+**Antigravity:**
+```bash
+agy plugin install ~/git/usermeme/agent-plugins/plugins/pr-review
+```
+Or load all plugins via `~/.gemini/config/plugins.json`.
+
+Restart running sessions so the push hook loads in them.
 
 ## Use
 
@@ -82,7 +89,8 @@ Set these in the environment of the session that runs the listener.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PR_REVIEW_MODEL` | Claude Code's default | Model for the reviewer (`sonnet`, `opus`, …) |
+| `PR_REVIEW_BACKEND` | auto (`agy` in Antigravity, `claude` otherwise) | Reviewer backend (`claude` or `agy`) |
+| `PR_REVIEW_MODEL` | Backend default | Model for the reviewer (`sonnet`, `opus`, `pro`, …) |
 | `PR_REVIEW_EFFORT` | Claude Code's default | Effort level for the reviewer |
 | `PR_REVIEW_MAX_BUDGET_USD` | none | Spending limit for one review round |
 | `PR_REVIEW_TIMEOUT` | `1800` | Seconds before a round is stopped |

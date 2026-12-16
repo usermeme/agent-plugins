@@ -11,7 +11,7 @@
 
 def unquote: if test("^\".*\"$") or test("^'.*'$") then .[1:-1] else . end;
 
-(.tool_input.command // "") as $c
+(.tool_input.command // .toolCall.args.CommandLine // "") as $c
 | "(?:^|[;&|(\\n])\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" as $start
 | "(?:\"[^\"]*\"|'[^']*'|[^\\s;&|)]+)" as $word
 | ( [ $c | match($start + "git((?:\\s+-C\\s+" + $word + "|\\s+-c\\s+" + $word + "|\\s+--[A-Za-z-]+(?:=\\S+)?)*)\\s+push\\b([^;&|\\n]*)"; "g") ]

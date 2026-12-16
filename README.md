@@ -12,7 +12,7 @@ A personal multi-agent plugin & skills marketplace using each agent's native ins
 | [`code-standards`](plugins/code-standards) | ✅ | ✅ | ✅ | Foundational coding standards (SOLID, clean code, naming, modularity, error handling) plus TypeScript, React, and layout references. |
 | [`debugging`](plugins/debugging) | ✅ | ✅ | ✅ | Systematic root-cause debugging (reproduce, observe, hypothesize, falsify). |
 | [`git-hygiene`](plugins/git-hygiene) | ✅ | ✅ | ✅ | Commit, branch, pull-request, and history-safety discipline. |
-| [`pr-review`](plugins/pr-review) | ✅ | — | — | Automatic review loop for your own GitHub PRs: reviews each PR, sends findings to the session that opened it, and re-reviews every push until all threads are resolved. |
+| [`pr-review`](plugins/pr-review) | ✅ | ✅ | — | Automatic review loop for your own GitHub PRs: reviews each PR, sends findings to the session that opened it, and re-reviews every push until all threads are resolved. |
 | [`refactoring`](plugins/refactoring) | ✅ | ✅ | ✅ | Behavior-preserving code restructuring with characterization tests and small, reversible steps. |
 | [`sql-and-migrations`](plugins/sql-and-migrations) | ✅ | ✅ | ✅ | Database discipline for zero-downtime migrations, DDL locks, schema constraints, and production queries. |
 | [`terse`](plugins/terse) | ✅ | ✅ | ✅ | Always-on concise style: short replies instead of essays, and no code comments unless you ask for them. |
@@ -51,8 +51,7 @@ Clone this repo locally and register it once in `~/.gemini/config/plugins.json` 
 {
   "entries": [
     {
-      "path": "~/git/usermeme/agent-plugins/plugins",
-      "exclude": ["pr-review"]
+      "path": "~/git/usermeme/agent-plugins/plugins"
     }
   ]
 }
@@ -63,6 +62,7 @@ Or install individual plugins directly:
 ```bash
 agy plugin install ~/git/usermeme/agent-plugins/plugins/code-review
 agy plugin install ~/git/usermeme/agent-plugins/plugins/terse
+agy plugin install ~/git/usermeme/agent-plugins/plugins/pr-review
 ```
 
 Update with `git pull` in your clone (or re-run `agy plugin install`).
