@@ -58,8 +58,8 @@ Its output is one JSON line: `{url, status, head_sha, round, origin, message, no
 | `SKIPPED`, `BUSY`, `CLOSED` | Nothing. |
 
 **Deliver**:
-- If `origin` starts with `agy:` (and is not `LISTENER`), run `SCRIPTS/ctl.sh deliver <origin> <message>` in the background (pass `<message>` as a single quoted argument, unmodified). If it exits non-zero, show the first line of `message` and the PR URL to the user instead.
-- Otherwise (Claude Code session name), use `SendMessage` to the session named in `origin`, with `message` exactly as it is. If `origin` is `-`, or is `LISTENER`, or the send fails, show the first line of `message` and the PR URL to the user instead.
+- If `origin` has a backend prefix (`<backend>:<id>`, e.g. `agy:...` or `claude:...`) and is not `LISTENER`, run `SCRIPTS/ctl.sh deliver <origin> <message>` in the background (pass `<message>` as a single quoted argument, unmodified). If it exits non-zero, show the first line of `message` and the PR URL to the user instead.
+- Otherwise (live Claude Code session name), use `SendMessage` to the session named in `origin`, with `message` exactly as it is. If `origin` is `-`, or is `LISTENER`, or the send fails, show the first line of `message` and the PR URL to the user instead.
 
 If the output is empty or isn't JSON, tell the user in one line and include what it printed.
 
