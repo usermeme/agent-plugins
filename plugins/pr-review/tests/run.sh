@@ -13,8 +13,6 @@ trap 'rm -rf "$T"' EXIT
 
 export STUB="$T/stub" PR_REVIEW_HOME="$T/home" PR_REVIEW_SEARCH_ROOTS="$T/roots" PRR="$S/prr.sh"
 export PATH="$here/stubs:$PATH" PR_REVIEW_TICK=0.2 PR_REVIEW_POLL_SECONDS=0 PR_REVIEW_MAX_ROUNDS=3
-export PR_REVIEW_BACKEND=claude
-unset ANTIGRAVITY_CONVERSATION_ID ANTIGRAVITY_AGENT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 mkdir -p "$STUB" "$PR_REVIEW_HOME" "$T/roots"
 
@@ -329,96 +327,6 @@ EOF
   cp "$STUB/pr-14.json" "$STUB/pr-15.json"
   out=$("$S/ctl.sh" run https://github.com/acme/nowhere/pull/15 opened 2>/dev/null)
   eq "no local checkout is NO-CHECKOUT" "$(f status)" "NO-CHECKOUT"
-fi
-
-# ============================================================================ agy
-if group agy; then
-  echo "agy: Antigravity hook, reviewer guard, agy backend, and deliver"
-  repo "$T/roots/agy-app" acme/agyapp
-  agy_sha=$(git -C "$T/roots/agy-app" rev-parse HEAD)
-  log="$PR_REVIEW_HOME/pushes.jsonl"
-  rm -f "$log"
-
-  # 1. Antigravity PostToolUse(run_command) camelCase payload
-  stdout=$(jq -n --arg cwd "$T/roots/agy-app" \
-    '{conversationId: "conv-123", cwd: $cwd, hookEventName: "PostToolUse", toolCall: {id: "t1", name: "run_command", args: {CommandLine: "git push origin HEAD"}}}' |
-    "$S/on-bash.sh")
-  eq "Antigravity PostToolUse prints empty JSON object" "$stdout" "{}"
-  eq "Antigravity push records conversationId and agent=agy" \
-    "$(jq -r '[.type, .session_id, .agent, .head_sha] | join(" ")' "$log")" \
-    "push conv-123 agy $agy_sha"
-
-  # 2. reviewer-guard.sh: inert without env vars, strict with PR_REVIEW_GUARD_WT/PRR
-  g_inert=$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf /"}}}' | "$S/reviewer-guard.sh" | jq -r .decision)
-  eq "reviewer-guard is inert outside reviewer runs" "$g_inert" "allow"
-
-  guard() {
-    PR_REVIEW_GUARD_WT="$T/wt" PR_REVIEW_GUARD_PRR="$S/prr.sh" "$S/reviewer-guard.sh" | jq -r .decision
-  }
-  eq "guard allows read_file" "$(printf '{"toolCall":{"name":"read_file","args":{"Path":"a.txt"}}}' | guard)" "allow"
-  eq "guard allows writing .pr-review/actions.json" "$(jq -n --arg p "$T/wt/.pr-review/actions.json" '{toolCall:{name:"write_file",args:{Path:$p}}}' | guard)" "allow"
-  eq "guard denies writing repo files" "$(jq -n --arg p "$T/wt/a.txt" '{toolCall:{name:"write_file",args:{Path:$p}}}' | guard)" "deny"
-  eq "guard allows exact prr.sh context" "$(jq -n --arg c "$S/prr.sh context" '{toolCall:{name:"run_command",args:{CommandLine:$c}}}' | guard)" "allow"
-  eq "guard denies prr.sh with extra pipes" "$(jq -n --arg c "$S/prr.sh context | cat" '{toolCall:{name:"run_command",args:{CommandLine:$c}}}' | guard)" "deny"
-  eq "guard denies arbitrary shell commands" "$(printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"git push"}}}' | guard)" "deny"
-  eq "guard denies disallowed tools" "$(printf '{"toolCall":{"name":"invoke_subagent","args":{}}}' | guard)" "deny"
-
-  # 3. ctl.sh run with PR_REVIEW_BACKEND=agy
-  rm -f "$STUB/calls.log" "$STUB/guard.log" "$STUB/agy.n"
-  cat > "$STUB/diff.txt" <<'EOF'
-diff --git a/a.txt b/a.txt
-index 111..222 100644
---- a/a.txt
-+++ b/a.txt
-@@ -1,3 +1,4 @@
- one
-+two
- three
- four
-EOF
-  jq -n --arg h "$agy_sha" '{data: {viewer: {login: "me"}, repository: {pullRequest: {
-    state: "OPEN", isDraft: false, title: "T", body: "B", baseRefName: "main", headRefName: "feat", headRefOid: $h,
-    author: {login: "me"}, comments: {nodes: []}, reviewThreads: {nodes: []}}}}}' > "$STUB/pr-20.json"
-  cat > "$STUB/reviewer.sh" <<'EOF'
-"$PRR" context >/dev/null
-echo '{"summary":"found one issue","comments":[{"path":"a.txt","line":2,"body":"fix this"}],"threads":[]}' > .pr-review/actions.json
-"$PRR" submit
-EOF
-  out=$(PR_REVIEW_BACKEND=agy "$S/ctl.sh" run https://github.com/acme/agyapp/pull/20 opened 2>/dev/null)
-  eq "agy backend runs reviewer and returns WAITING with agy:<id> origin" \
-    "$(jq -r '[.status, .origin] | join(" ")' <<<"$out")" \
-    "WAITING agy:conv-123"
-  has "agy reviewer was invoked with --sandbox" "$(cat "$STUB/calls.log")" "agy -p --output-format json --sandbox"
-  has "agy reviewer exported PR_REVIEW_GUARD_WT" "$(cat "$STUB/guard.log")" "pr-review-agyapp-20"
-
-  # 4. ctl.sh deliver
-  rm -f "$STUB/calls.log"
-  "$S/ctl.sh" deliver agy:conv-123 "please fix" >/dev/null
-  has "ctl.sh deliver resumes target conversation" "$(cat "$STUB/calls.log")" "agy -p --resume conv-123 --mode auto -- please fix"
-  if ANTIGRAVITY_CONVERSATION_ID=conv-123 "$S/ctl.sh" deliver agy:conv-123 "self" >/dev/null 2>&1; then
-    no "ctl.sh deliver refuses to message own conversation" "expected non-zero exit"
-  else
-    ok "ctl.sh deliver refuses to message own conversation"
-  fi
-
-  # 5. Cross-backend: agy listener reviewing a Claude-pushed PR and delivering back via claude -p --resume
-  rm -f "$log" "$STUB/calls.log"
-  jq -n --arg cwd "$T/roots/agy-app" \
-    '{session_id: "claude-sid-9", cwd: $cwd, tool_name: "Bash", tool_input: {command: "git push origin HEAD"}}' |
-    "$S/on-bash.sh" --backend claude >/dev/null
-  jq -n --arg h "$agy_sha" '{data: {viewer: {login: "me"}, repository: {pullRequest: {
-    state: "OPEN", isDraft: false, title: "T", body: "B", baseRefName: "main", headRefName: "feat", headRefOid: $h,
-    author: {login: "me"}, comments: {nodes: []}, reviewThreads: {nodes: []}}}}}' > "$STUB/pr-21.json"
-  out=$(PR_REVIEW_BACKEND=agy "$S/ctl.sh" run https://github.com/acme/agyapp/pull/21 opened 2>/dev/null)
-  eq "agy listener returns claude:<sid> origin for Claude-pushed PR" "$(jq -r .origin <<<"$out")" "claude:claude-sid-9"
-  rm -f "$STUB/calls.log"
-  PR_REVIEW_BACKEND=agy "$S/ctl.sh" deliver claude:claude-sid-9 "fix this" >/dev/null
-  has "ctl.sh deliver resumes Claude session via claude -p --resume" "$(cat "$STUB/calls.log")" "claude -p --resume claude-sid-9 -- fix this"
-  if CLAUDE_CODE_SESSION_ID=claude-sid-9 "$S/ctl.sh" deliver claude:claude-sid-9 "self" >/dev/null 2>&1; then
-    no "ctl.sh deliver refuses to message own Claude session" "expected non-zero exit"
-  else
-    ok "ctl.sh deliver refuses to message own Claude session"
-  fi
 fi
 
 echo

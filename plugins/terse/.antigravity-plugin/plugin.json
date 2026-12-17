@@ -1,8 +1,0 @@
-{
-  "name": "terse",
-  "version": "0.2.0",
-  "description": "Always-on concise style: short replies instead of essays, and no code comments unless you ask for them.",
-  "author": {
-    "name": "Raman Yankovich"
-  }
-}
