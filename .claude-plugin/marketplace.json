@@ -6,49 +6,14 @@
   "description": "Personal agent plugins and engineering skills.",
   "plugins": [
     {
-      "name": "advising",
-      "source": "./plugins/advising",
-      "description": "Second-opinion protocol using an independent agent on the smartest available model. Use for hard-to-reverse design choices, adversarial verification of findings, or stuck debugging loops."
+      "name": "dev",
+      "source": "./plugins/dev",
+      "description": "Engineering skills: advising, agentic-workflow, code-review, code-standards, debugging, git-hygiene, refactoring, sql-and-migrations, and testing."
     },
     {
-      "name": "agentic-workflow",
-      "source": "./plugins/agentic-workflow",
-      "description": "Operating discipline for autonomous coding agents (clarify, plan, track, verify, report). Use at the start of ambiguous or multi-file tasks that require planning or user decisions."
-    },
-    {
-      "name": "code-review",
-      "source": "./plugins/code-review",
-      "description": "Code review methodology with verified failure scenarios, severity ranking, and security checks. Use when reviewing a pull request, diff, or branch, or when asked for feedback on code."
-    },
-    {
-      "name": "code-standards",
-      "source": "./plugins/code-standards",
-      "description": "Foundational coding standards (SOLID, clean code, naming, modularity, error handling) plus TypeScript, React, and layout references. Use whenever writing or modifying code in any language — features, fixes, refactors, scripts, or tests."
-    },
-    {
-      "name": "debugging",
-      "source": "./plugins/debugging",
-      "description": "Systematic root-cause debugging (reproduce, observe, hypothesize, falsify). Use when investigating a bug, failing or flaky test, unexpected behavior, or after a failed fix attempt."
-    },
-    {
-      "name": "git-hygiene",
-      "source": "./plugins/git-hygiene",
-      "description": "Commit, branch, pull-request, and history-safety discipline. Use when committing, writing commit messages, creating branches, opening or describing PRs, or rebasing/rewriting history."
-    },
-    {
-      "name": "pr-review",
-      "source": "./plugins/pr-review",
-      "description": "Automatic review loop for your own GitHub PRs: a listener session spawns a background reviewer per PR, which comments, notifies the authoring session, and re-reviews every new push until all threads are resolved."
-    },
-    {
-      "name": "refactoring",
-      "source": "./plugins/refactoring",
-      "description": "Behavior-preserving code restructuring with characterization tests and small, reversible steps. Use when refactoring, extracting modules, renaming across files, or paying down tech debt."
-    },
-    {
-      "name": "sql-and-migrations",
-      "source": "./plugins/sql-and-migrations",
-      "description": "Database discipline for zero-downtime migrations, DDL locks, schema constraints, and production queries. Use when writing SQL, altering schemas, creating migrations, or tuning slow queries."
+      "name": "worktree",
+      "source": "./plugins/worktree",
+      "description": "Automated management of bare git worktrees (convert, clone, add, sync, cleanup), .env/config syncing, and devcontainer overrides."
     },
     {
       "name": "terse",
@@ -56,14 +21,9 @@
       "description": "Always-on concise style: short replies instead of essays, and no code comments unless you ask for them."
     },
     {
-      "name": "testing",
-      "source": "./plugins/testing",
-      "description": "Test design, boundary mocking, level selection, and flakiness prevention. Use when writing, modifying, or reviewing tests, adding test coverage, or writing a regression test."
-    },
-    {
-      "name": "worktree",
-      "source": "./plugins/worktree",
-      "description": "Automated management of bare git worktrees, .env/config file syncing, and devcontainer overrides. Use when converting or cloning repos to bare worktrees, adding/removing worktrees, or configuring copied files."
+      "name": "pr-review",
+      "source": "./plugins/pr-review",
+      "description": "Automatic review loop for your own GitHub PRs: a listener session spawns a background reviewer per PR, which comments, notifies the authoring session, and re-reviews every new push until all threads are resolved."
     }
   ]
 }

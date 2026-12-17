@@ -1,8 +1,0 @@
-{
-  "name": "git-hygiene",
-  "version": "0.1.0",
-  "description": "Commit, branch, pull-request, and history-safety discipline. Use when committing, writing commit messages, creating branches, opening or describing PRs, or rebasing/rewriting history.",
-  "author": {
-    "name": "Raman Yankovich"
-  }
-}
