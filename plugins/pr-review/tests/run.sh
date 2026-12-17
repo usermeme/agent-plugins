@@ -400,6 +400,25 @@ EOF
   else
     ok "ctl.sh deliver refuses to message own conversation"
   fi
+
+  # 5. Cross-backend: agy listener reviewing a Claude-pushed PR and delivering back via claude -p --resume
+  rm -f "$log" "$STUB/calls.log"
+  jq -n --arg cwd "$T/roots/agy-app" \
+    '{session_id: "claude-sid-9", cwd: $cwd, tool_name: "Bash", tool_input: {command: "git push origin HEAD"}}' |
+    "$S/on-bash.sh" --backend claude >/dev/null
+  jq -n --arg h "$agy_sha" '{data: {viewer: {login: "me"}, repository: {pullRequest: {
+    state: "OPEN", isDraft: false, title: "T", body: "B", baseRefName: "main", headRefName: "feat", headRefOid: $h,
+    author: {login: "me"}, comments: {nodes: []}, reviewThreads: {nodes: []}}}}}' > "$STUB/pr-21.json"
+  out=$(PR_REVIEW_BACKEND=agy "$S/ctl.sh" run https://github.com/acme/agyapp/pull/21 opened 2>/dev/null)
+  eq "agy listener returns claude:<sid> origin for Claude-pushed PR" "$(jq -r .origin <<<"$out")" "claude:claude-sid-9"
+  rm -f "$STUB/calls.log"
+  PR_REVIEW_BACKEND=agy "$S/ctl.sh" deliver claude:claude-sid-9 "fix this" >/dev/null
+  has "ctl.sh deliver resumes Claude session via claude -p --resume" "$(cat "$STUB/calls.log")" "claude -p --resume claude-sid-9 -- fix this"
+  if CLAUDE_CODE_SESSION_ID=claude-sid-9 "$S/ctl.sh" deliver claude:claude-sid-9 "self" >/dev/null 2>&1; then
+    no "ctl.sh deliver refuses to message own Claude session" "expected non-zero exit"
+  else
+    ok "ctl.sh deliver refuses to message own Claude session"
+  fi
 fi
 
 echo
