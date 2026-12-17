@@ -30,22 +30,14 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+. "$here/backends/factory.sh"
 
 PRR="$here/prr.sh"
 plugin_root=$(cd "$here/.." && pwd)
 pushes="$home/pushes.jsonl"
 max_rounds="${PR_REVIEW_MAX_ROUNDS:-10}"
-backend="${PR_REVIEW_BACKEND:-}"
-if [ -z "$backend" ]; then
-  if [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || [ -n "${ANTIGRAVITY_AGENT:-}" ]; then
-    backend=agy
-  else
-    backend=claude
-  fi
-fi
+load_backend || exit 1
 tmp=""
-
-sessions() { claude agents --json 2>/dev/null || echo '[]'; }
 
 # ---------------------------------------------------------------- local checkouts
 
@@ -122,23 +114,16 @@ pushed_by_session() {
   attr_lines | jq -e -s --arg h "$1" 'any(.[]; (.head_sha // "") == $h)' >/dev/null
 }
 
-# resolve_origin: the live session that last pushed to this PR -> o_origin (name, agy:<id>, or "-")
 resolve_origin() {
-  local sid ag n
+  local sid ag resolved
   sid=$(attr_lines | jq -r -s 'last | .session_id // ""')
   ag=$(attr_lines | jq -r -s 'last | .agent // ""')
   [ -n "$sid" ] || sid="$s_origin_sid"
   s_origin_sid="$sid"
   o_origin="-"
   [ -n "$sid" ] || return 0
-  if [ "$ag" = agy ] || { [ -z "$ag" ] && [ "$backend" = agy ]; }; then
-    if [ "$sid" != "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
-      o_origin="agy:$sid"
-    fi
-    return 0
-  fi
-  n=$(sessions | jq -r --arg id "$sid" '[.[] | select(.sessionId == $id) | .name // ""][0] // ""' 2>/dev/null || true)
-  [ -z "$n" ] || o_origin="$n"
+  resolved=$(load_backend "${ag:-$backend}" && backend_resolve_origin "$sid") || resolved=""
+  [ -z "$resolved" ] || o_origin="$resolved"
 }
 
 # resolve_dir: the checkout to put the reviewer's worktree in -> dir, remote.
@@ -280,37 +265,9 @@ with_timeout() {
   return "$rc"
 }
 
-# reviewer <prompt> <session id to resume, or "">: one headless run in $wt.
-#   claude: --restricted + dontAsk + exact allowedTools
-#   agy:    --sandbox + PreToolUse guard hook (PR_REVIEW_GUARD_WT / PR_REVIEW_GUARD_PRR)
 reviewer() {
-  local args
   : > "$tmp/claude.json"
-  if [ "$backend" = agy ]; then
-    args=(-p --output-format json --sandbox --dangerously-skip-permissions
-          --print-timeout "${PR_REVIEW_TIMEOUT:-1800}s")
-    if [ -n "${PR_REVIEW_MODEL:-}" ]; then args+=(--model "$PR_REVIEW_MODEL"); fi
-    if [ -n "${PR_REVIEW_EFFORT:-}" ]; then args+=(--effort "$PR_REVIEW_EFFORT"); fi
-    if [ -n "$2" ]; then args+=(--resume "$2"); fi
-    ( cd "$wt" && PR_REVIEW_GUARD_WT="$wt" PR_REVIEW_GUARD_PRR="$PRR" \
-        with_timeout "${PR_REVIEW_TIMEOUT:-1800}" agy "${args[@]}" -- "$1" \
-        < /dev/null > "$tmp/claude.json" 2> "$tmp/claude.err" ) || return 1
-    [ "$(jq -r '.is_error // false' "$tmp/claude.json" 2>/dev/null)" = false ]
-    return
-  fi
-  args=(-p --restricted --strict-mcp-config --output-format json --permission-mode dontAsk
-        --plugin-dir "$plugin_root" --tools "Read,Glob,Grep,Bash,Write,Edit,Skill")
-  if [ -d "$HOME/.claude/skills" ]; then args+=(--add-dir "$HOME/.claude/skills"); fi
-  if [ -n "${PR_REVIEW_MODEL:-}" ]; then args+=(--model "$PR_REVIEW_MODEL"); fi
-  if [ -n "${PR_REVIEW_EFFORT:-}" ]; then args+=(--effort "$PR_REVIEW_EFFORT"); fi
-  if [ -n "${PR_REVIEW_MAX_BUDGET_USD:-}" ]; then args+=(--max-budget-usd "$PR_REVIEW_MAX_BUDGET_USD"); fi
-  if [ -n "$2" ]; then args+=(--resume "$2"); fi
-  args+=(--allowedTools "Read" "Glob" "Grep" "Skill" "Edit(//$wt/.pr-review/**)"
-         "Bash($PRR context)" "Bash($PRR diff)" "Bash($PRR diff --since)" "Bash($PRR diff --names)"
-         "Bash($PRR log)" "Bash($PRR log --since)" "Bash($PRR submit)")
-  ( cd "$wt" && with_timeout "${PR_REVIEW_TIMEOUT:-1800}" claude "${args[@]}" -- "$1" \
-      < /dev/null > "$tmp/claude.json" 2> "$tmp/claude.err" ) || return 1
-  [ "$(jq -r '.is_error // false' "$tmp/claude.json" 2>/dev/null)" = false ]
+  backend_run_reviewer "$wt" "$plugin_root" "$PRR" "$1" "$2" "$tmp/claude.json" "$tmp/claude.err"
 }
 
 # ---------------------------------------------------------------- GitHub side effects
@@ -438,13 +395,8 @@ round_once() {
     # limit is not: that would run (and pay for) the same round twice.
     if grep -q 'No conversation found' "$tmp/claude.err" 2>/dev/null; then s_session=""; fi
   fi
-  # No conversation to resume: a fresh one picks up everything it needs from `context`.
   if [ -z "$s_session" ]; then
-    if [ "$backend" = agy ]; then
-      reviewer "Load and follow $plugin_root/skills/review/SKILL.md with argument tool=$PRR" "" || true
-    else
-      reviewer "/pr-review:review tool=$PRR" "" || true
-    fi
+    reviewer "$(backend_reviewer_prompt "$plugin_root" "$PRR")" "" || true
   fi
 
   # Keep the last run's raw output per PR: it is what explains an ERROR.
@@ -453,7 +405,7 @@ round_once() {
   cp "$tmp/claude.err" "$home/logs/$key.err" 2>/dev/null || true
 
   local sid summary
-  sid=$(jq -r '.session_id // .conversationId // .conversation_id // ""' "$tmp/claude.json" 2>/dev/null || true)
+  sid=$(backend_session_id "$tmp/claude.json")
   if [ "$(jq -r '.id // ""' "$gitdir/pr-review-result.json" 2>/dev/null)" != "$id" ]; then
     o_note="the reviewer ended without submitting ($(jq -r '.result // empty' "$tmp/claude.json" 2>/dev/null | tail -1 | cut -c1-200)$(head -1 "$tmp/claude.err" 2>/dev/null | cut -c1-200))"
     # Keep the conversation: the next event resumes it, and prr.sh won't repeat what it
@@ -552,14 +504,8 @@ cmd_run() {
 }
 
 cmd_deliver() {
-  local origin="$1" msg="$2" cid
-  cid="${origin#agy:}"
-  [ -n "$cid" ] || die "empty conversation id"
-  if [ "$cid" = "${ANTIGRAVITY_CONVERSATION_ID:-}" ]; then
-    die "refusing to deliver to the listener's own conversation"
-  fi
-  with_timeout "${PR_REVIEW_DELIVER_TIMEOUT:-600}" \
-    agy -p --resume "$cid" --mode auto -- "$msg" < /dev/null
+  local origin="$1" msg="$2"
+  ( load_backend "$(backend_for_origin "$origin")" && backend_deliver "$origin" "$msg" )
 }
 
 cmd_stop() {

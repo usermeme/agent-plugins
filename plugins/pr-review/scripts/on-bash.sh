@@ -10,19 +10,27 @@
 # Contract: never block or fail the session. No network calls, always exit 0.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/backends/factory.sh"
+
+explicit_backend=""
+if [ "${1:-}" = "--backend" ] && [ $# -ge 2 ]; then
+  explicit_backend="$2"
+fi
+
 input=$(cat)
+load_backend "${explicit_backend:-$(detect_hook_backend "$input")}" 2>/dev/null || exit 0
+finish() { backend_hook_reply; exit 0; }
 
 field() { printf '%s' "$1" | jq -r "$2" 2>/dev/null; }
-is_agy=$(field "$input" 'if .conversationId then "1" else "" end')
-finish() { [ -n "$is_agy" ] && printf '{}\n'; exit 0; }
+normalized=$(backend_parse_hook "$input") || finish
+[ -n "$normalized" ] || finish
 
-parsed=$(printf '%s' "$input" | jq -c -f "$here/hook-parse.jq" 2>/dev/null) || finish
+parsed=$(printf '%s' "$normalized" | jq -c -f "$here/hook-parse.jq" 2>/dev/null) || finish
 [ -n "$parsed" ] || finish
 
-cwd=$(field "$input" '.cwd // ""')
-session_id=$(field "$input" '.session_id // .conversationId // ""')
-agent="claude"
-[ -n "$is_agy" ] && agent="agy"
+cwd=$(field "$normalized" '.cwd // ""')
+session_id=$(field "$normalized" '.session_id // ""')
+agent="$backend"
 kind=$(field "$parsed" .type)
 cd_to=$(field "$parsed" .cd)
 git_c=$(field "$parsed" .git_c)
@@ -47,8 +55,7 @@ case "$cwd/ $dir/" in *"/.claude/worktrees/pr-review-"*) finish ;; esac
 
 pr_url=""
 if [ "$kind" = pr-create ]; then
-  # tool_response's shape varies; search every string in it for the PR URL gh printed.
-  pr_url=$(field "$input" '[.tool_response | .. | strings] | join("\n")' |
+  pr_url=$(field "$normalized" '[.response | .. | strings] | join("\n")' |
            grep -oE 'https://github\.com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+' | tail -1)
 fi
 
