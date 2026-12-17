@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./scripts/on-bash.sh",
+            "command": "./scripts/on-bash.sh --backend agy",
             "timeout": 10
           }
         ]
