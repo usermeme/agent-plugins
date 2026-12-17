@@ -115,14 +115,14 @@ pushed_by_session() {
 }
 
 resolve_origin() {
-  local sid ag resolved
+  local sid ag resolved caller="$backend"
   sid=$(attr_lines | jq -r -s 'last | .session_id // ""')
   ag=$(attr_lines | jq -r -s 'last | .agent // ""')
   [ -n "$sid" ] || sid="$s_origin_sid"
   s_origin_sid="$sid"
   o_origin="-"
   [ -n "$sid" ] || return 0
-  resolved=$(load_backend "${ag:-$backend}" && backend_resolve_origin "$sid") || resolved=""
+  resolved=$(load_backend "${ag:-$caller}" && backend_resolve_origin "$sid" "$caller") || resolved=""
   [ -z "$resolved" ] || o_origin="$resolved"
 }
 

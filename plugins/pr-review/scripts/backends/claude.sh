@@ -12,7 +12,11 @@ backend_parse_hook() {
 backend_hook_reply() { :; }
 
 backend_resolve_origin() {
-  local sid="$1"
+  local sid="$1" caller="${2:-claude}"
+  if [ "$caller" != claude ]; then
+    printf 'claude:%s' "$sid"
+    return 0
+  fi
   claude agents --json 2>/dev/null |
     jq -r --arg id "$sid" '[.[] | select(.sessionId == $id) | .name // ""][0] // ""' 2>/dev/null || true
 }
@@ -47,5 +51,11 @@ backend_session_id() {
 }
 
 backend_deliver() {
-  die "claude backend delivers messages via SendMessage from the listener skill"
+  local sid="${1#claude:}" msg="$2"
+  [ -n "$sid" ] || die "empty session id"
+  if [ "$sid" = "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+    die "refusing to deliver to the listener's own session"
+  fi
+  with_timeout "${PR_REVIEW_DELIVER_TIMEOUT:-600}" \
+    claude -p --resume "$sid" -- "$msg" < /dev/null
 }
