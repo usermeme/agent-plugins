@@ -6,9 +6,14 @@
   "description": "Personal agent plugins and engineering skills.",
   "plugins": [
     {
+      "name": "advising",
+      "source": "./plugins/advising",
+      "description": "Second-opinion protocol using an independent agent on the smartest available model. Use for hard-to-reverse design choices, adversarial verification of findings, or stuck debugging loops."
+    },
+    {
       "name": "dev",
       "source": "./plugins/dev",
-      "description": "Engineering skills: advising, agentic-workflow, code-review, code-standards, debugging, git-hygiene, refactoring, sql-and-migrations, and testing."
+      "description": "Engineering skills: agentic-workflow, code-review, code-standards, debugging, git-hygiene, refactoring, sql-and-migrations, and testing."
     },
     {
       "name": "worktree",

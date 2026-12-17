@@ -1,7 +1,7 @@
 {
   "name": "dev",
   "version": "0.1.0",
-  "description": "Engineering skills: advising, agentic-workflow, code-review, code-standards, debugging, git-hygiene, refactoring, sql-and-migrations, and testing.",
+  "description": "Engineering skills: agentic-workflow, code-review, code-standards, debugging, git-hygiene, refactoring, sql-and-migrations, and testing.",
   "author": {
     "name": "Raman Yankovich"
   }

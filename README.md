@@ -6,7 +6,8 @@ A personal multi-agent plugin & skills marketplace using each agent's native ins
 
 | Plugin | Claude Code | Antigravity | Pi | What it does |
 |---|---|---|---|---|
-| [`dev`](plugins/dev) | ✅ | ✅ | ✅ | 9 engineering skills: `advising`, `agentic-workflow`, `code-review`, `code-standards`, `debugging`, `git-hygiene`, `refactoring`, `sql-and-migrations`, `testing`. |
+| [`advising`](plugins/advising) | ✅ | ✅ | ✅ | Second-opinion protocol using an independent agent on the smartest available model. |
+| [`dev`](plugins/dev) | ✅ | ✅ | ✅ | 8 engineering skills: `agentic-workflow`, `code-review`, `code-standards`, `debugging`, `git-hygiene`, `refactoring`, `sql-and-migrations`, `testing`. |
 | [`worktree`](plugins/worktree) | ✅ | ✅ | ✅ | Bare git worktree management: `convert`, `clone`, `add`, `sync`, `cleanup`. |
 | [`terse`](plugins/terse) | ✅ | ✅ | ✅ | Always-on concise style: short replies instead of essays, and no code comments unless you ask for them. |
 | [`pr-review`](plugins/pr-review) | ✅ | ✅ | — | Automatic review loop for your own GitHub PRs: reviews each PR, sends findings to the session that opened it, and re-reviews every push until all threads are resolved. |
