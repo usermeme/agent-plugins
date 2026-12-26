@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Tests for the pr-review scripts. Nothing here touches GitHub or runs a model: `gh` and
-# `claude` are the stubs in tests/stubs, and every repo is a throwaway one.
+# Tests for the pr-review scripts. Nothing here touches GitHub or runs a model: `gh`,
+# `claude` and the SonarQube tools are the stubs in tests/stubs, and every repo is a
+# throwaway one.
 #
 #   tests/run.sh          run everything
-#   tests/run.sh hook     run one group: hook | watch | ctl
+#   tests/run.sh hook     run one group: hook | watch | ctl | sonar
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 S=$(cd "$here/../scripts" && pwd)
@@ -12,9 +13,13 @@ T=$(cd "$T" && pwd -P)
 trap 'rm -rf "$T"' EXIT
 
 export STUB="$T/stub" PR_REVIEW_HOME="$T/home" PR_REVIEW_SEARCH_ROOTS="$T/roots" PRR="$S/prr.sh"
-export PATH="$here/stubs:$PATH" PR_REVIEW_TICK=0.2 PR_REVIEW_POLL_SECONDS=0 PR_REVIEW_MAX_ROUNDS=3
+export PATH="$here/stubs:$PATH" PR_REVIEW_TICK=0.2 PR_REVIEW_POLL_SECONDS=0 PR_REVIEW_MAX_ROUNDS=3 PR_REVIEW_SONAR_TICK=0.1
+unset PR_REVIEW_SONAR PR_REVIEW_SONAR_URL PR_REVIEW_SONAR_TOKEN PR_REVIEW_SONAR_TIMEOUT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 mkdir -p "$STUB" "$PR_REVIEW_HOME" "$T/roots"
+for s in "$here"/stubs/*; do
+  [ "$(command -v "$(basename "$s")")" = "$s" ] || { echo "stub $s is not in use (is it executable?); stopping before the real tool runs" >&2; exit 1; }
+done
 
 pass=0; fail=0
 ok() { pass=$((pass + 1)); printf '  ok    %s\n' "$1"; }
@@ -127,8 +132,7 @@ if group watch; then
 fi
 
 # ============================================================================ ctl
-if group ctl; then
-  echo "ctl: rounds, counters, stops"
+if group ctl || group sonar; then
   APP="$T/roots/app"; repo "$APP" acme/app
   repo "$T/elsewhere" acme/other
   c1=$(git -C "$APP" rev-parse HEAD)
@@ -162,7 +166,10 @@ EOF
   st() { jq -r ".$2" "$PR_REVIEW_HOME/prs/acme__app__$1.json" 2>/dev/null; }
   calls() { cat "$STUB/claude.n" 2>/dev/null || echo 0; }
   WT="$APP/.claude/worktrees/pr-review-app-7"
+fi
 
+if group ctl; then
+  echo "ctl: rounds, counters, stops"
   # ---- PR 7: the whole loop
   newpr 7 "$c1"
   reviewer <<'EOF'
@@ -327,6 +334,102 @@ EOF
   cp "$STUB/pr-14.json" "$STUB/pr-15.json"
   out=$("$S/ctl.sh" run https://github.com/acme/nowhere/pull/15 opened 2>/dev/null)
   eq "no local checkout is NO-CHECKOUT" "$(f status)" "NO-CHECKOUT"
+fi
+
+# ============================================================================ sonar
+if group sonar; then
+  echo "sonar: a scan before the reviewer, when a server is running"
+  head_sha=$(git -C "$APP" rev-parse HEAD)
+  cat > "$STUB/diff.txt" <<'EOF'
+diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1,3 +1,4 @@
+ one
++two
+ three
+ four
+diff --git a/b.test.ts b/b.test.ts
+--- a/b.test.ts
++++ b/b.test.ts
+@@ -1 +1,2 @@
+ one
++two
+EOF
+  jq -n '{paging: {total: 3}, issues: [
+    {component: "pr-review.acme__app__20:a.txt", line: 2, rule: "x:S1", severity: "MINOR", type: "CODE_SMELL", message: "minor one"},
+    {component: "pr-review.acme__app__20:a.txt", line: 3, rule: "x:S2", severity: "MAJOR", impacts: [{severity: "HIGH", softwareQuality: "SECURITY"}], message: "bad one"},
+    {component: "pr-review.acme__app__20:a.txt", line: 90, rule: "x:S3", severity: "MAJOR", message: "old code"}]}' > "$STUB/sonar-issues.json"
+  reviewer <<'EOF'
+"$PRR" context > "$STUB/context-sonar.json"
+echo '{"summary":"one problem","comments":[{"path":"a.txt","line":2,"body":"this breaks"}],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit
+EOF
+  sq() { jq -c ".sonarqube$1" "$STUB/context-sonar.json"; }
+  fresh() { : > "$STUB/calls.log"; rm -f "$STUB/scan.properties" "$STUB/context-sonar.json"; newpr "$1" "$head_sha"; out=$(run "$1" opened); }
+  scans() { grep -cE '^(sonar-scanner|docker run)' "$STUB/calls.log"; }
+
+  has "no server: status says off" "$("$S/ctl.sh" sonar)" "off: no SonarQube server is running at http://localhost:9000"
+  fresh 21
+  eq "no server: the round runs without a scan and without a note" "$(f status) $(scans) [$(f note)] $(sq '')" "WAITING 0 [] null"
+
+  touch "$STUB/sonar-up"
+  fresh 22
+  has "a server but no login: the review goes on, and the note says what to do" "$(f status) $(f note)" "WAITING SonarQube is running at http://localhost:9000, but there is no login"
+  echo '{"status":"connected","server":"https://sonarcloud.io"}' > "$STUB/sonar-auth.json"
+  fresh 23
+  eq "a login for another server is not used" "$(f status) $(scans)" "WAITING 0"
+
+  echo '{"status":"connected","server":"http://host.docker.internal:9000"}' > "$STUB/sonar-auth.json"
+  eq "server, login and scanner: status says on" "$("$S/ctl.sh" sonar)" "on: http://localhost:9000, scanner: sonar-scanner"
+  fresh 20
+  eq "the round includes one scan" "$(f status) $(scans)" "WAITING 1"
+  eq "only issues inside the diff reach the reviewer, worst first" "$(sq '.issues | map(.rule)')" '["x:S2","x:S1"]'
+  eq "each has a path, line and severity" "$(sq '.issues[0] | [.path, .line, .severity, .quality]')" '["a.txt",3,"HIGH","SECURITY"]'
+  has "the message to the session counts them" "$(f message)" "SonarQube: 2 issue(s) on the changed lines"
+  eq "only changed files are scanned, without tests" "$(grep inclusions "$STUB/scan.properties")" "sonar.inclusions=a.txt"
+  has "the scanner gets a token made for this scan" "$(grep '^sonar-scanner' "$STUB/calls.log")" "token=minted-token url=http://localhost:9000"
+  has "which is revoked afterwards" "$(cat "$STUB/calls.log")" "/api/user_tokens/revoke"
+  eq "the token is not kept on disk" "$(grep -rl minted-token "$PR_REVIEW_HOME")" ""
+
+  setpr 20 '.data.repository.pullRequest.reviewThreads.nodes[0].comments.nodes += [{body: "not a bug", author: {login: "me"}}]'
+  : > "$STUB/calls.log"; out=$(run 20 reply)
+  eq "a reply without a push is not scanned again" "$(scans) $(sq '')" "0 null"
+
+  setpr 20 '.data.repository.pullRequest.state = "MERGED"'
+  out=$(run 20 new-sha)
+  has "a merged PR's Sonar project is deleted" "$(cat "$STUB/calls.log")" '/api/projects/delete --data {"project":"pr-review.acme__app__20"}'
+  eq "and its folder too" "$([ -e "$PR_REVIEW_HOME/sonar/acme__app__20" ] && echo there || echo gone)" "gone"
+
+  touch "$STUB/scan-fail"; fresh 24; rm -f "$STUB/scan-fail"
+  has "a failed scan doesn't stop the review" "$(f status) $(f note)" "WAITING the SonarQube scan failed: 12:00 ERROR scanner blew up"
+  has "its token is revoked too" "$(cat "$STUB/calls.log")" "/api/user_tokens/revoke"
+  eq "and the next scan is not locked out" "$([ -e "$PR_REVIEW_HOME/locks/sonar" ] && echo locked || echo free)" "free"
+  echo FAILED > "$STUB/sonar-ce"; fresh 25; rm -f "$STUB/sonar-ce"
+  has "a report the server rejects is a note" "$(f status) $(f note)" "WAITING the SonarQube scan failed: the server could not process the report"
+  echo PENDING > "$STUB/sonar-ce"; PR_REVIEW_SONAR_TIMEOUT=2 fresh 26; rm -f "$STUB/sonar-ce"
+  has "a scan that takes too long is a note" "$(f status) $(f note)" "WAITING the SonarQube scan failed: timed out"
+
+  PR_REVIEW_SONAR=0 fresh 27
+  eq "PR_REVIEW_SONAR=0 turns it off" "$(f status) $(scans) [$(f note)]" "WAITING 0 []"
+
+  PR_REVIEW_SONAR_TOKEN=own-token fresh 28
+  has "your own token is used for the scan" "$(grep '^sonar-scanner' "$STUB/calls.log")" "token=own-token"
+  has "and for reading" "$(cat "$STUB/curl-config")" "Bearer own-token"
+  hasnt "…never as an argument" "$(grep '^curl' "$STUB/calls.log")" "own-token"
+  hasnt "and no token is created" "$(cat "$STUB/calls.log")" "user_tokens"
+
+  mkdir "$T/dockerbin"; for s in curl sonar docker gh claude; do ln -s "$here/stubs/$s" "$T/dockerbin/$s"; done
+  dpath="$T/dockerbin:${PATH#*:}"
+  if ! PATH="$dpath" command -v sonar-scanner >/dev/null 2>&1; then
+    has "no sonar-scanner and no image: status says what to install" "$(PATH="$dpath" "$S/ctl.sh" sonar)" "no scanner is installed"
+    touch "$STUB/scanner-image"
+    PATH="$dpath" fresh 29
+    has "the scanner image is used, and never pulled" "$(grep '^docker run' "$STUB/calls.log")" "--pull never"
+    has "it reaches the host's server" "$(grep '^docker run' "$STUB/calls.log")" "SONAR_HOST_URL=http://host.docker.internal:9000"
+    has "the code is mounted read-only" "$(grep '^docker run' "$STUB/calls.log")" "pr-review-app-29:/usr/src:ro"
+    hasnt "the token is not on its command line" "$(grep '^docker run' "$STUB/calls.log")" "minted-token"
+  fi
 fi
 
 echo

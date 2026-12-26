@@ -42,11 +42,13 @@ full_diff() { gh pr diff "$number" -R "$owner_repo"; }
 case "${1:-} ${2:-}" in
   "context ")
     pr_fetch > "$tmp/pr.json" || die "could not read the PR from GitHub"
-    jq --slurpfile c "$ctx" '
+    [ -f "$gitdir/pr-review-sonar.json" ] || echo null > "$gitdir/pr-review-sonar.json"
+    jq --slurpfile c "$ctx" --slurpfile sonar "$gitdir/pr-review-sonar.json" '
       def cut(n): if length > n then .[0:n] + " …[cut]" else . end;
       { repo: $c[0].repo, number: $c[0].number, title, description: (.body | cut(6000)),
         base, branch, head: $c[0].head, previous: $c[0].previous,
         round: $c[0].round, mode: $c[0].mode,
+        sonarqube: $sonar[0],
         threads_open: [ .threads[] | select(.resolved | not)
           | { id, path, line, outdated, awaiting_your_answer: .awaiting,
               comments: [ .comments[] | .body |= cut(4000) ],

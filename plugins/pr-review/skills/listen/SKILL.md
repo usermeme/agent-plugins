@@ -20,7 +20,10 @@ between events. Keep each turn short.
 2. Run `SCRIPTS/ctl.sh sweep`. It forgets PRs that were merged or closed while nothing
    was listening.
 3. Start the watcher with Bash, `run_in_background: true`: `SCRIPTS/watch.sh`
-4. Tell the user in one line that you're listening as `LISTENER`.
+4. Run `SCRIPTS/ctl.sh sonar`. It says whether rounds include a SonarQube scan. The run
+   script does the scanning; you never start one.
+5. Tell the user in one line that you're listening as `LISTENER`, and whether SonarQube is
+   on or off, with the reason if it is off.
 
 Never poll with `sleep`, `ListAgents` loops or `gh` calls of your own. A background
 command re-invokes you when it exits.
@@ -53,6 +56,9 @@ Its output is one JSON line: `{url, status, head_sha, round, origin, message, no
 | `STALLED`, `ROUND-CAP` | Deliver `message`. Then tell the user in one line that this PR needs them, and that saying "continue" restarts it. |
 | `ERROR`, `NO-CHECKOUT` | Tell the user in one line, with `note`. |
 | `SKIPPED`, `BUSY`, `CLOSED` | Nothing. |
+
+With any of the first four, if `note` isn't empty, also tell the user the `note` in one line
+(a SonarQube scan that failed, for example). Don't repeat the same note twice in a row.
 
 **Deliver** = `SendMessage` to the session named in `origin`, with `message` exactly as it
 is. If `origin` is `-`, or is `LISTENER`, or the send fails, show the first line of

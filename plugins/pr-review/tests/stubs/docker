@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -u
+printf 'docker %s\n' "$*" >> "$STUB/calls.log"
+case "$1" in
+  image) [ -e "$STUB/scanner-image" ] ;;
+  run)
+    while [ $# -gt 0 ]; do
+      if [ "$1" = -v ]; then case "$2" in *:/scan) echo "ceTaskId=task-1" > "${2%:/scan}/report-task.txt" ;; esac; fi
+      shift
+    done ;;
+esac

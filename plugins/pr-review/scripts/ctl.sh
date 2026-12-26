@@ -20,13 +20,17 @@
 #   ctl.sh reset <pr_url>     zero the stop counters (the user said to continue)
 #   ctl.sh sweep              forget every tracked PR that is no longer open
 #   ctl.sh status             one line per tracked PR
+#   ctl.sh sonar              whether rounds include a SonarQube scan, and if not, why
 #
 # Environment: PR_REVIEW_MAX_ROUNDS (10; 0 = no cap), PR_REVIEW_MODEL, PR_REVIEW_EFFORT,
 # PR_REVIEW_MAX_BUDGET_USD, PR_REVIEW_TIMEOUT (seconds per round, 1800),
-# PR_REVIEW_MAX_PARALLEL (3), PR_REVIEW_SEARCH_ROOTS (~/git, colon-separated).
+# PR_REVIEW_MAX_PARALLEL (3), PR_REVIEW_SEARCH_ROOTS (~/git, colon-separated),
+# PR_REVIEW_SONAR (0 = never scan), PR_REVIEW_SONAR_URL, PR_REVIEW_SONAR_TOKEN,
+# PR_REVIEW_SONAR_TIMEOUT (seconds per scan, 600).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+. "$here/sonar.sh"
 
 PRR="$here/prr.sh"
 plugin_root=$(cd "$here/.." && pwd)
@@ -179,6 +183,7 @@ lock_take() {
 }
 
 cleanup() {
+  sonar_cleanup
   [ -z "${held_lock:-}" ] || rm -rf "$held_lock"
   [ -z "${held_slot:-}" ] || rm -rf "$held_slot"
   [ -z "$tmp" ] || rm -rf "$tmp"
@@ -323,7 +328,7 @@ round_once() {
   s_load
 
   if [ "$p_state" != OPEN ]; then
-    remove_worktree; rm -f "$(s_file)" "$home/pending/$key" "$home/logs/$key.json" "$home/logs/$key.err"
+    remove_worktree; sonar_forget; rm -f "$(s_file)" "$home/pending/$key" "$home/logs/$key.json" "$home/logs/$key.err"
     o_status=CLOSED; o_note="the PR is $(lc "$p_state")"; return 0
   fi
   if [ "$(pj .viewer)" != "$(pj .author)" ]; then
@@ -404,6 +409,10 @@ round_once() {
   rm -rf "$wt/.pr-review"; mkdir "$wt/.pr-review"
   pj '[.threads[] | select(.resolved | not) | .id]' > "$tmp/open-before.json"
 
+  o_sonar=""; o_sonar_note=""
+  if [ "$mode" = recheck ]; then echo null > "$gitdir/pr-review-sonar.json"
+  else sonar_scan "$gitdir/pr-review-sonar.json"; fi
+
   if [ -n "$s_session" ]; then
     reviewer "Next run for this PR: mode $mode, round $round. Start with: $PRR context" "$s_session" || true
     # Only a missing conversation is worth a second, fresh attempt. A timeout or a spending
@@ -472,6 +481,8 @@ round_once() {
   esac
   s_save
   o_status="$status"; message "$status" "$summary" "$tmp/pr2.json"
+  if [ -n "$o_sonar" ]; then o_message="$o_message"$'\n'"$o_sonar"; fi
+  if [ -n "$o_sonar_note" ]; then o_note="${o_note:+$o_note; }$o_sonar_note"; fi
 }
 
 emit() {
@@ -523,6 +534,7 @@ cmd_stop() {
   parse_pr "$1"
   s_load
   remove_worktree
+  sonar_forget
   rm -f "$(s_file)" "$home/pending/$key"
   echo "stopped $name"
 }
@@ -562,5 +574,6 @@ case "${1:-}" in
   reset)  [ $# -eq 2 ] || die "usage: ctl.sh reset <pr_url>"; cmd_reset "$2" ;;
   sweep)  cmd_sweep ;;
   status) cmd_status ;;
-  *)      sed -n '2,28p' "$0"; exit 2 ;;
+  sonar)  if sonar_find; then echo "on: $sq_url, scanner: $sq_scanner"; else echo "off: $sq_note"; fi ;;
+  *)      sed -n '2,31p' "$0"; exit 2 ;;
 esac
