@@ -29,14 +29,14 @@ footer() {
   printf '\n\n— 🤖 reviewed by pr-review plugin\n<!-- pr-review sha=%s round=%s%s -->' "$1" "$2" "${3:+ $3}"
 }
 
-PR_QUERY='query($owner: String!, $name: String!, $number: Int!) {
+PR_QUERY='query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       state isDraft title body baseRefName headRefName headRefOid
       author { login }
       comments(last: 40) { nodes { body author { login } } }
-      reviewThreads(first: 100) { nodes {
+      reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes {
         id isResolved isOutdated path line originalLine
         comments(first: 60) { nodes { body author { login } } }
       } }
@@ -52,15 +52,16 @@ PR_QUERY='query($owner: String!, $name: String!, $number: Int!) {
 #   clean    commits that already carry a "no open findings" comment
 pr_fetch() {
   local raw
-  raw=$(gh api graphql -f query="$PR_QUERY" -f owner="$owner" -f name="$repo" -F number="$number" 2>/dev/null) || return 1
-  printf '%s' "$raw" | jq -e --arg mark "$MARK" '
+  raw=$(gh api graphql --paginate -f query="$PR_QUERY" -f owner="$owner" -f name="$repo" -F number="$number" 2>/dev/null) || return 1
+  printf '%s' "$raw" | jq -s -e --arg mark "$MARK" '
     def strip: sub("\\s*— 🤖 reviewed by pr-review plugin\\s*<!-- pr-review[^>]*-->\\s*$"; "");
-    .data.viewer.login as $me
-    | .data.repository.pullRequest as $p
+    .[0].data.viewer.login as $me
+    | .[0].data.repository.pullRequest as $p
     | if $p == null then error("no such pull request") else . end
+    | [ .[].data.repository.pullRequest.reviewThreads.nodes[] ] as $all
     | ($p.author.login // "") as $author
     | [ $p.comments.nodes[] | select((.author.login // "") == $me and (.body | contains($mark))) | .body ] as $notes
-    | [ $p.reviewThreads.nodes[]
+    | [ $all[]
         | select((.comments.nodes[0].author.login // "") == $me
                  and ((.comments.nodes[0].body // "") | contains($mark)))
         | { id, resolved: .isResolved, outdated: .isOutdated, path, line: (.line // .originalLine),
@@ -69,7 +70,7 @@ pr_fetch() {
                         | { who: (if (.body | contains($mark)) then "reviewer" else "author" end),
                             body: (.body | strip) } ] }
         | .awaiting = ((.resolved | not) and (.comments[-1].who == "author")) ] as $threads
-    | [ ($notes[]), ($p.reviewThreads.nodes[] | .comments.nodes[] | select((.author.login // "") == $me) | .body)
+    | [ ($notes[]), ($all[] | .comments.nodes[] | select((.author.login // "") == $me) | .body)
         | capture("<!-- pr-review sha=(?<sha>[0-9a-f]+) round=(?<round>[0-9]+)")
         | .round |= tonumber ] as $marks
     | { viewer: $me, author: $author, state: $p.state, draft: $p.isDraft,

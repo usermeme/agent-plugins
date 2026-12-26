@@ -81,15 +81,15 @@ fi
 if group watch; then
   echo "watch: events come from GitHub's state only"
   WH="$T/whome"; mkdir -p "$WH"
-  # prs <json array of {n, sha, perm, threads:[{resolved, last_by_reviewer}]}> -> search.json
+  # prs <json array of {n, sha, perm, threads:[{id, resolved, last_by_reviewer, last_id}]}> -> search.json
   prs() {
     jq -n --argjson p "$1" '{data: {viewer: {login: "me"}, search: {nodes: [ $p[] | {
       url: "https://github.com/acme/app/pull/\(.n)", number: .n, headRefName: "feat-\(.n)", headRefOid: .sha, isDraft: (.draft // false),
       repository: {nameWithOwner: "acme/app", viewerPermission: (.perm // "ADMIN"), owner: {login: "acme"}},
       reviewThreads: {nodes: [ (.threads // [])[] | {
-        isResolved: .resolved,
+        id: (.id // "T1"), isResolved: .resolved,
         first: {nodes: [{body: "x <!-- pr-review sha=a round=1 -->", author: {login: "me"}}]},
-        last: {nodes: [{body: (if .last_by_reviewer then "y <!-- pr-review sha=a round=1 -->" else "won'"'"'t fix" end), author: {login: "me"}}]} } ]} } ]}}}' > "$STUB/search.json"
+        last: {nodes: [{id: (.last_id // "C1"), body: (if .last_by_reviewer then "y <!-- pr-review sha=a round=1 -->" else "won'"'"'t fix" end), author: {login: "me"}}]} } ]} } ]}}}' > "$STUB/search.json"
   }
   watch() {  # runs the watcher until it exits or 3 s pass; prints its events
     ( PR_REVIEW_HOME="$WH" "$S/watch.sh" > "$T/watch.out" 2>/dev/null & wp=$!
@@ -112,6 +112,16 @@ if group watch; then
   eq "a new head is new-sha; an unanswered reply is reply" "$(watch | types)" "new-sha:1 reply:3"
   prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"resolved":true,"last_by_reviewer":false}]}]'
   eq "the last open thread resolved by hand is threads-resolved" "$(watch | types)" "threads-resolved:3"
+
+  prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"id":"A","resolved":false,"last_by_reviewer":false},{"id":"B","resolved":false,"last_by_reviewer":true}]}]'
+  watch >/dev/null
+  prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"id":"A","resolved":false,"last_by_reviewer":true},{"id":"B","resolved":false,"last_by_reviewer":false}]}]'
+  eq "one thread answered and another replied to between polls is a reply" "$(watch | types)" "reply:3"
+  prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"id":"A","resolved":false,"last_by_reviewer":true},{"id":"B","resolved":false,"last_by_reviewer":false,"last_id":"C2"}]}]'
+  eq "a second reply on a thread the reviewer left alone is a reply" "$(watch | types)" "reply:3"
+  eq "the same reply is not reported twice" "$(watch | types)" ""
+  jq -c 'map(del(.replies))' "$WH/snapshot.json" > "$T/snap" && mv "$T/snap" "$WH/snapshot.json"
+  eq "a snapshot from an older version starts nothing" "$(watch | types)" ""
 
   prs '[{"n":1,"sha":"a2"}]'; echo OPEN > "$STUB/state"
   eq "a PR missing from the list but still open is not closed" "$(watch | types)" ""
@@ -323,6 +333,70 @@ EOF
     cx=$(commit "$APP" "cap$i"); head_to 12 "$cx"; pushed "$cx"; out=$(run 12 new-sha); last="$last$(f status) "
   done
   eq "progress every round, but still open after 3 automatic rounds: ROUND-CAP" "$last" "WAITING WAITING ROUND-CAP "
+  n=$(calls); cx=$(commit "$APP" cap4); head_to 12 "$cx"; pushed "$cx"; out=$(run 12 new-sha)
+  eq "after the cap, a session's push is SKIPPED and no reviewer runs" "$(f status) $(calls)" "SKIPPED $n"
+  "$S/ctl.sh" reset https://github.com/acme/app/pull/12 >/dev/null; out=$(run 12 recheck)
+  eq "\"continue\" reviews that push" "$(f status) $(st 12 last_sha) $(st 12 auto)" "WAITING $cx 1"
+  for i in 5 6; do cx=$(commit "$APP" "cap$i"); head_to 12 "$cx"; pushed "$cx"; out=$(run 12 new-sha); done
+  eq "and the cap applies again" "$(f status)" "ROUND-CAP"
+  cx=$(commit "$APP" cap7); head_to 12 "$cx"; out=$(run 12 new-sha)
+  eq "your own push restarts it without \"continue\"" "$(f status) $(st 12 auto)" "WAITING 0"
+
+  # ---- PR 16: pushes that arrive while a round runs
+  newpr 16 "$c4"; rm -f "$STUB/n16"
+  export APP S
+  reviewer <<'EOF'
+echo '{"summary":"clean","comments":[{"path":"a.txt","line":2,"body":"x"}],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit
+i=$(( $(cat "$STUB/n16" 2>/dev/null || echo 0) + 1 )); echo "$i" > "$STUB/n16"
+if [ "$i" -le 5 ]; then
+  echo "during $i" >> "$APP/a.txt"; git -C "$APP" commit -qam "during $i"
+  jq --arg h "$(git -C "$APP" rev-parse HEAD)" '.data.repository.pullRequest.headRefOid = $h' "$STUB/pr-16.json" > "$STUB/pr.new" && mv "$STUB/pr.new" "$STUB/pr-16.json"
+  echo new-sha > "$PR_REVIEW_HOME/pending/acme__app__16"
+fi
+EOF
+  out=$(run 16 opened)
+  eq "every push during a run is reviewed, however many" "$(cat "$STUB/n16") $(st 16 last_sha)" "6 $(git -C "$APP" rev-parse HEAD)"
+
+  # ---- PRs 17 and 18: stopped while a round runs
+  stop_during() {  # stop_during <n>: merge and stop PR <n> while its reviewer runs
+    local i=0
+    rm -f "$STUB/started"
+    printf 'touch "$STUB/started"\nexec sleep 20\n' | reviewer
+    run "$1" new-sha > "$T/during.out" & rp=$!
+    while [ ! -e "$STUB/started" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    setpr "$1" '.data.repository.pullRequest.state = "MERGED"'
+    t0=$(date +%s); "$S/ctl.sh" stop "https://github.com/acme/app/pull/$1" >/dev/null
+    wait "$rp"; took=$(( $(date +%s) - t0 ))
+    out=$(cat "$T/during.out")
+  }
+  left() { ls -d "$APP/.claude/worktrees/pr-review-app-$1" "$PR_REVIEW_HOME"/*/"acme__app__$1"* 2>/dev/null | wc -l | tr -d ' '; }
+  newpr 17 "$c4"; stop_during 17
+  eq "stopped in its first round: CLOSED, and nothing is left behind" "$(f status) $(left 17)" "CLOSED 0"
+  eq "without waiting for the reviewer to finish" "$([ "$took" -lt 10 ] && echo quick || echo "$took s")" "quick"
+  newpr 18 "$c4"
+  reviewer <<'EOF'
+echo '{"summary":"p","comments":[{"path":"a.txt","line":2,"body":"x"}],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit
+EOF
+  out=$(run 18 opened); cx=$(commit "$APP" later); head_to 18 "$cx"; stop_during 18
+  eq "stopped in a later round: the same" "$(f status) $(left 18)" "CLOSED 0"
+
+  newpr 19 "$c4"
+  printf 'kill -9 "$(cat "$PR_REVIEW_HOME/locks/acme__app__19/pid")"\n' | reviewer
+  run 19 opened >/dev/null 2>&1
+  "$S/ctl.sh" stop https://github.com/acme/app/pull/19 >/dev/null
+  eq "a first round whose listener died leaves nothing after stop" "$(left 19)" "0"
+
+  # ---- PR 20: more threads than one page
+  newpr 20 "$c4"
+  jq -c --arg b "x <!-- pr-review sha=$c4 round=1 -->" '
+    def t($id; $r): {id: $id, isResolved: $r, isOutdated: false, path: "a.txt", line: 2, originalLine: 2, comments: {nodes: [{body: $b, author: {login: "me"}}]}};
+    (.data.repository.pullRequest.reviewThreads.nodes = [t("P1"; true)]),
+    (.data.repository.pullRequest.reviewThreads.nodes = [t("P2"; false)])' "$STUB/pr-20.json" > "$STUB/pr.tmp" && mv "$STUB/pr.tmp" "$STUB/pr-20.json"
+  out=$(run 20 opened)
+  eq "an open thread on the second page keeps the PR open" "$(f status)" "WAITING"
+  has "and it is listed" "$(f message)" "(thread P2)"
 
   # ---- other statuses
   newpr 13 "$c4" someone-else

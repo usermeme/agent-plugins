@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stub `gh` for tests/run.sh. It keeps a fake GitHub in $STUB:
-#   pr-<n>.json   the raw GraphQL answer for PR <n>; write calls below change it
+#   pr-<n>.json   the raw GraphQL answer for PR <n>, one document per page; write calls
+#                 below change it
 #   search.json   the raw GraphQL answer for the watcher's search
 #   diff.txt      what `gh pr diff` prints
 #   state         what `gh pr view --json state` prints (default OPEN)
@@ -40,7 +41,8 @@ case "$1 $2" in
         edit "$(pr_of_thread "$t")" --arg t "$t" \
           '(.data.repository.pullRequest.reviewThreads.nodes[] | select(.id == $t) | .isResolved) = true'
         echo '{}' ;;
-      *) cat "$STUB/pr-$(val number "$@").json" ;;
+      *) f="$STUB/pr-$(val number "$@").json"
+         case " $* " in *" --paginate "*) cat "$f" ;; *) jq -s '.[0]' "$f" ;; esac ;;
     esac ;;
   "api repos/"*)
     n=$(printf '%s' "$2" | sed -E 's#^repos/[^/]+/[^/]+/(pulls|issues)/([0-9]+).*#\2#')
