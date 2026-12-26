@@ -80,3 +80,14 @@ pr_fetch() {
                  | capture("sha=(?<sha>[0-9a-f]+)").sha ],
         threads: $threads }'
 }
+
+diff_ranges() {
+  awk '
+    /^diff --git / { hdr = 1; f = ""; next }
+    hdr && /^\+\+\+ / { f = ""; if ($2 != "/dev/null") { f = substr($0, 5); sub(/^b\//, "", f); sub(/\t.*$/, "", f) } next }
+    /^@@ / { hdr = 0
+             if (f != "") { split($3, a, ","); s = substr(a[1], 2) + 0; n = (a[2] == "" ? 1 : a[2] + 0)
+                            if (n > 0) printf "%s\t%d\t%d\n", f, s, s + n - 1 } }
+  ' |
+    jq -R -s '[ split("\n")[] | select(length > 0) | split("\t") | {path: .[0], s: (.[1] | tonumber), e: (.[2] | tonumber)} ]'
+}

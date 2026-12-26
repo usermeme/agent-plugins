@@ -135,14 +135,7 @@ case "${1:-} ${2:-}" in
     # 3. Comments must sit on lines GitHub accepts: inside a hunk, on the new side.
     n_comments=$(jq '(.comments // []) | length' "$act")
     if [ "$n_comments" -gt 0 ] && full_diff > "$tmp/diff.txt" 2>/dev/null; then
-      awk '
-        /^diff --git / { hdr = 1; f = ""; next }
-        hdr && /^\+\+\+ / { f = ""; if ($2 != "/dev/null") { f = substr($0, 5); sub(/^b\//, "", f); sub(/\t.*$/, "", f) } next }
-        /^@@ / { hdr = 0
-                 if (f != "") { split($3, a, ","); s = substr(a[1], 2) + 0; n = (a[2] == "" ? 1 : a[2] + 0)
-                                if (n > 0) printf "%s\t%d\t%d\n", f, s, s + n - 1 } }
-      ' "$tmp/diff.txt" |
-        jq -R -s '[ split("\n")[] | select(length > 0) | split("\t") | {path: .[0], s: (.[1] | tonumber), e: (.[2] | tonumber)} ]' > "$tmp/ranges.json"
+      diff_ranges < "$tmp/diff.txt" > "$tmp/ranges.json"
       problems=$(jq -r --slurpfile r "$tmp/ranges.json" '
         (.comments // []) | to_entries[] | .key as $i | .value as $c
         | [ $r[0][] | select(.path == $c.path) ] as $fr
