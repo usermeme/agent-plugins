@@ -9,6 +9,8 @@ An automatic review loop for the GitHub PRs you open.
 2. **Review.** A headless reviewer (`claude -p`) runs in a detached git worktree of your
    local checkout, at the PR's head commit. It reads the repo's `CLAUDE.md` and
    `AGENTS.md`, and uses your `code-review` skill if you have one.
+   If a self-hosted SonarQube is running, the PR's changed files are scanned first and the
+   reviewer checks what it reports (see [SonarQube](#sonarqube)).
 3. **Comment.** Findings are posted as one review with inline comments, each signed
    `— 🤖 reviewed by pr-review plugin`.
 4. **Fix.** The Claude session that pushed the PR gets the list. It fixes what is right
@@ -65,6 +67,33 @@ people's projects, so the plugin never comments there. Drafts are included.
 
 The watcher follows your 50 newest open PRs.
 
+## SonarQube
+
+If a SonarQube server is running on this machine, every new PR and every push is scanned
+before the reviewer starts. The reviewer gets the issues that fall on lines in the diff,
+checks each one, and comments only on the real ones. There is nothing to turn on;
+`scripts/ctl.sh sonar` says whether it is active, and if not, why.
+
+It needs three things:
+
+- **A running server**, at the address the `sonar` CLI is logged in to if that is local,
+  otherwise `http://localhost:9000`. For a server elsewhere, set `PR_REVIEW_SONAR_URL`:
+  the changed files are sent to it.
+- **A login:** the [`sonar` CLI](https://sonarsource.com/sonarqube/cli) logged in to that
+  server (`sonar auth login`), with the global *Execute Analysis* permission. Or a user
+  token in `PR_REVIEW_SONAR_TOKEN`.
+- **A scanner:** `sonar-scanner`, or the Docker image `sonarsource/sonar-scanner-cli`
+  already pulled.
+
+With no server running, reviews go on as before. If the server is running but something
+else is missing, or a scan fails, the review still happens and the listener tells you why.
+
+The free edition can't analyze pull requests, so each PR gets its own project
+(`pr-review.<owner>__<repo>__<n>`), deleted when the PR is merged or closed if the server is
+up and the login may delete it. Only changed files are scanned, without tests. The repo's own
+`sonar-project.properties` isn't used, and dependencies aren't installed, so rules that
+need type information or compiled classes find less. Scans run one at a time.
+
 ## Requirements
 
 - `gh` (logged in), `git`, `jq`.
@@ -90,6 +119,10 @@ Set these in the environment of the session that runs the listener.
 | `PR_REVIEW_MAX_PARALLEL` | `3` | Reviewers running at once |
 | `PR_REVIEW_POLL_SECONDS` | `90` | Seconds between GitHub requests |
 | `PR_REVIEW_SEARCH_ROOTS` | `~/git` | Colon-separated folders searched for checkouts |
+| `PR_REVIEW_SONAR` | on | `0` = never scan with SonarQube |
+| `PR_REVIEW_SONAR_URL` | see [SonarQube](#sonarqube) | The SonarQube server |
+| `PR_REVIEW_SONAR_TOKEN` | none | A user token, used instead of the `sonar` CLI's login |
+| `PR_REVIEW_SONAR_TIMEOUT` | `600` | Seconds before a scan is given up |
 | `PR_REVIEW_HOME` | `~/.claude/pr-review` | The plugin's state |
 
 The reviewer does not read your Claude Code settings file (see Security), so your default
@@ -104,7 +137,9 @@ model and effort there don't apply to it. Use the two variables above.
   of pushes made by your sessions, and per PR the last reviewed commit and the counters.
   If it is deleted, the plugin recovers the last reviewed commit from its signed comments.
   `logs/` keeps the raw output of each PR's last reviewer run, for when a round ends in
-  `ERROR`.
+  `ERROR`. `sonar/` keeps each PR's last scan log.
+- **SonarQube**, if it is used: one project per open PR, and with the Docker scanner a
+  volume, `pr-review-sonar-cache`, for the analyzers it gets from your server.
 - **Processes:** the watcher (a shell loop). Nothing else runs between rounds.
 
 ## Security
@@ -121,6 +156,10 @@ The reviewer reads code and text it didn't write and runs unattended, so it is b
 - **`prr.sh` does the GitHub work,** and only this: post one review on that PR, reply on
   and resolve the reviewer's own threads. It is pinned to the PR by a file the reviewer
   can't write.
+- **SonarQube scans run outside the reviewer.** `ctl.sh` starts them, and the reviewer only
+  sees the resulting list. With the `sonar` CLI's login, each scan gets its own
+  analysis-only token, revoked when the scan ends (and expiring within two days if that
+  fails). The Docker scanner sees the worktree read-only.
 - **Only your words reach it.** Review-thread comments by anyone but you are dropped
   before the reviewer sees them, and only PRs in repos you can push to are reviewed.
 - **The message to your session** is built by a script from the thread list plus the
@@ -134,6 +173,6 @@ any change. Comments are posted as your GitHub account, with the `COMMENT` revie
 ## Develop
 
 ```bash
-tests/run.sh            # stub gh and claude, throwaway repos; no network, no model
+tests/run.sh            # stub gh, claude and sonar, throwaway repos; no network, no model
 claude plugin validate .
 ```

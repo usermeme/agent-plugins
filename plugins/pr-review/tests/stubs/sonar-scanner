@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -u
+printf 'sonar-scanner token=%s url=%s %s\n' "${SONAR_TOKEN:-}" "${SONAR_HOST_URL:-}" "$*" >> "$STUB/calls.log"
+if [ -e "$STUB/scan-fail" ]; then echo "12:00 ERROR scanner blew up"; exit 1; fi
+for a in "$@"; do
+  case "$a" in
+    -Dproject.settings=*) cp "${a#*=}" "$STUB/scan.properties" ;;
+    -Dsonar.scanner.metadataFilePath=*) echo "ceTaskId=task-1" > "${a#*=}" ;;
+  esac
+done

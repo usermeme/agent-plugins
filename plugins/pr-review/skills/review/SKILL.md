@@ -20,7 +20,7 @@ the same conversation is resumed for later rounds, so what you learned stays wit
 
   | Command | Gives you |
   |---|---|
-  | `TOOL context` | The PR, the round, the `mode` of this run, and your own comment threads |
+  | `TOOL context` | The PR, the round, the `mode` of this run, SonarQube's results if there are any, and your own comment threads |
   | `TOOL diff` | The whole PR diff |
   | `TOOL diff --since` | Only what changed since the commit you last reviewed |
   | `TOOL diff --names` | The changed files |
@@ -58,15 +58,21 @@ the review is over, and tells the PR's author session what to do.
    - **`recheck`**: no new commits. The author answered the threads marked
      `awaiting_your_answer`, or asked for a second look. Deal with the threads; don't hunt
      for new problems.
-2. Decide each open thread:
+2. If `sonarqube` in the context isn't `null`, a scan of the PR's changed files ran before you
+   started, and `issues` lists what it reports on lines in the diff. They are **leads, not
+   findings**: read the code behind each one and report it only if it meets the rules above,
+   with its own failure scenario, and name the SonarQube rule in the comment. Drop the rest
+   silently. The list covers the whole PR every round, so skip what you already weighed or
+   commented on. An empty list doesn't mean the code is right; review as usual.
+3. Decide each open thread:
    - Fixed, or the code is gone: `resolve`, with a body like `Resolved in <sha7>.`
    - The author's reply is a valid objection: `resolve`, and say briefly why you accept it.
    - Still a problem, and you have something new to say (an answer to their reply, or what
      the fix missed): `reply`.
    - Still a problem, and nothing new to say: leave it out.
-3. Write `.pr-review/actions.json` and run `TOOL submit`. If it reports problems, fix the
+4. Write `.pr-review/actions.json` and run `TOOL submit`. If it reports problems, fix the
    file and run it again. One successful submit ends the run.
-4. Reply with your summary and stop.
+5. Reply with your summary and stop.
 
 ## `.pr-review/actions.json`
 

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -u
+printf 'curl %s\n' "$*" >> "$STUB/calls.log"
+[ -e "$STUB/sonar-up" ] || exit 7
+for url in "$@"; do :; done
+case "$url" in
+  */api/system/status) echo '{"status":"UP"}' ;;
+  *) cat > "$STUB/curl-config"; exec "$(dirname "$0")/sonar" api get "/api/${url#*/api/}" ;;
+esac

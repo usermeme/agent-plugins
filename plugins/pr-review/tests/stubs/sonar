@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -u
+printf 'sonar %s\n' "$*" >> "$STUB/calls.log"
+case "$*" in
+  "auth status"*) cat "$STUB/sonar-auth.json" 2>/dev/null || { echo '{"status":"disconnected"}'; exit 1; } ;;
+  "api post /api/user_tokens/generate"*) echo '{"token":"minted-token"}' ;;
+  "api post "*) echo '{}' ;;
+  "api get /api/ce/task"*) echo "{\"task\":{\"status\":\"$(cat "$STUB/sonar-ce" 2>/dev/null || echo SUCCESS)\"}}" ;;
+  "api get /api/issues/search"*) cat "$STUB/sonar-issues.json" ;;
+  *) echo "stub sonar: unhandled: $*" >&2; exit 1 ;;
+esac
