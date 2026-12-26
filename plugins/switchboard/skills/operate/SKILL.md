@@ -58,7 +58,7 @@ question instead of guessing.
 | "show <name>" | `SCRIPTS/ctl.sh show <name>` and pass the output on. |
 | "who's running", "list" | `SCRIPTS/ctl.sh list`. |
 | "screen <name>", "what's <name> doing" | `SCRIPTS/ctl.sh screen <name>` and show the output in a code block. |
-| "approve", "pick 2", "press Enter in <name>" | `SCRIPTS/ctl.sh press <name> <keys>`, only keys the user named or the option they picked from a screen you showed them. If you haven't shown the screen since the dialog appeared, run `screen` first and ask which option. |
+| "approve", "pick 2", "press Enter in <name>" | `SCRIPTS/ctl.sh press <name> <keys>`, with the exact name from `list`, and only keys the user named or the option they picked from a screen you showed them. If you haven't shown the screen since the dialog appeared, run `screen` first and ask which option. |
 | "new <name> in <dir> [to do …]" | `SCRIPTS/ctl.sh new <name> <dir> "<task>"` (Bash, foreground). Relay its `message`. On `TRUST`, ask the user whether to trust that folder; on yes, `press <name> Enter`. |
 | "stop", "switchboard off" | `SCRIPTS/ctl.sh unregister`, and stop restarting the watcher. |
 
