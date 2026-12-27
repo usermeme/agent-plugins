@@ -11,12 +11,13 @@
 #         FINISHED     nothing is open; the review is over
 #         STALLED      two rounds in a row resolved nothing; the user has to step in
 #         ROUND-CAP    PR_REVIEW_MAX_ROUNDS automatic rounds in a row; same
-#         SKIPPED      nothing to do (duplicate event, nothing new)
+#         SKIPPED      nothing to do (duplicate event, nothing new, or a session's push to a
+#                      PR that is stalled or at the round cap)
 #         BUSY         a round for this PR is running and will pick the event up
 #         CLOSED       the PR is merged or closed; its worktree and state are gone
 #         NO-CHECKOUT  no local checkout of the PR's repo was found
 #         ERROR        see `note`; nothing was recorded, the next event tries again
-#   ctl.sh stop <pr_url>      forget a PR: remove its worktree and state
+#   ctl.sh stop <pr_url>      forget a PR: end its running round, remove its worktree and state
 #   ctl.sh reset <pr_url>     zero the stop counters (the user said to continue)
 #   ctl.sh sweep              forget every tracked PR that is no longer open
 #   ctl.sh status             one line per tracked PR
@@ -182,6 +183,20 @@ lock_take() {
   echo $$ > "$1/pid"
 }
 
+stopping() { [ "$(cat "$home/pending/$key" 2>/dev/null)" = stop ]; }
+
+queue_reason() {
+  if [ "$1" != recheck ] && [ "$(cat "$home/pending/$key" 2>/dev/null)" = reply ]; then return 0; fi
+  echo "$1" > "$home/pending/$key"
+}
+
+forget_pr() {
+  s_load
+  remove_worktree
+  sonar_forget
+  rm -f "$(s_file)" "$home/pending/$key" "$home/logs/$key.json" "$home/logs/$key.err"
+}
+
 cleanup() {
   sonar_cleanup
   [ -z "${held_lock:-}" ] || rm -rf "$held_lock"
@@ -259,9 +274,14 @@ with_timeout() {
   shift
   "$@" &
   pid=$!
+  if [ -n "${held_lock:-}" ]; then
+    echo "$pid" > "$held_lock/child"
+    if stopping; then kill "$pid" 2>/dev/null || true; fi
+  fi
   ( trap 'kill "$s" 2>/dev/null; exit 0' TERM; sleep "$t" & s=$!; wait "$s" && kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
   wd=$!
   wait "$pid" || rc=$?
+  [ -z "${held_lock:-}" ] || rm -f "$held_lock/child"
   kill "$wd" 2>/dev/null || true
   wait "$wd" 2>/dev/null || true
   return "$rc"
@@ -274,6 +294,9 @@ with_timeout() {
 #                     writable file is .pr-review/actions.json
 reviewer() {
   local args
+  : > "$tmp/claude.json"
+  : > "$tmp/claude.err"
+  if stopping; then return 1; fi
   args=(-p --restricted --strict-mcp-config --output-format json --permission-mode dontAsk
         --plugin-dir "$plugin_root" --tools "Read,Glob,Grep,Bash,Write,Edit,Skill")
   if [ -d "$HOME/.claude/skills" ]; then args+=(--add-dir "$HOME/.claude/skills"); fi
@@ -284,7 +307,6 @@ reviewer() {
   args+=(--allowedTools "Read" "Glob" "Grep" "Skill" "Edit(//$wt/.pr-review/**)"
          "Bash($PRR context)" "Bash($PRR diff)" "Bash($PRR diff --since)" "Bash($PRR diff --names)"
          "Bash($PRR log)" "Bash($PRR log --since)" "Bash($PRR submit)")
-  : > "$tmp/claude.json"
   ( cd "$wt" && with_timeout "${PR_REVIEW_TIMEOUT:-1800}" claude "${args[@]}" -- "$1" \
       < /dev/null > "$tmp/claude.json" 2> "$tmp/claude.err" ) || return 1
   [ "$(jq -r '.is_error // false' "$tmp/claude.json" 2>/dev/null)" = false ]
@@ -317,6 +339,8 @@ message() {
 
 # ---------------------------------------------------------------- one round
 
+at_limit() { [ "$s_stall" -ge 2 ] || { [ "$max_rounds" -gt 0 ] && [ "$s_auto" -ge "$max_rounds" ]; }; }
+
 # round_once <reason> -> o_status, o_note, o_message, o_head, o_round, o_origin
 round_once() {
   local reason="$1" reviewed open awaiting mode="" round auto stall
@@ -328,7 +352,7 @@ round_once() {
   s_load
 
   if [ "$p_state" != OPEN ]; then
-    remove_worktree; sonar_forget; rm -f "$(s_file)" "$home/pending/$key" "$home/logs/$key.json" "$home/logs/$key.err"
+    forget_pr
     o_status=CLOSED; o_note="the PR is $(lc "$p_state")"; return 0
   fi
   if [ "$(pj .viewer)" != "$(pj .author)" ]; then
@@ -370,6 +394,11 @@ round_once() {
     return 0
   fi
 
+  if [ "$mode" = round ] && [ "$reason" = new-sha ] && [ "$open" -gt 0 ] && at_limit && pushed_by_session "$p_head"; then
+    o_status=SKIPPED; o_note="stopped with $open comment(s) open; a session's push does not restart it"; return 0
+  fi
+  if [ "$reason" = reply ] && at_limit; then s_auto=0; s_stall=0; fi
+
   if ! resolve_dir; then
     o_status=NO-CHECKOUT
     o_note="no local checkout of $owner_repo under ${PR_REVIEW_SEARCH_ROOTS:-$HOME/git}"; return 0
@@ -378,8 +407,8 @@ round_once() {
   wt="$dir/.claude/worktrees/$name"
   # A PR keeps one worktree: if it moved to another checkout, drop the old one.
   if [ -n "$s_launch_dir" ] && [ "$s_launch_dir" != "$dir" ]; then remove_worktree "$s_launch_dir"; s_session=""; fi
+  s_launch_dir="$dir"; s_save
   prepare_worktree || return 0
-  s_launch_dir="$dir"
 
   # Counters. A round is "automatic" when a Claude Code session pushed the commit under
   # review (the hook recorded it). A push from anywhere else is the user's own: it breaks
@@ -472,11 +501,11 @@ round_once() {
     STALLED)
       # Said once is enough: don't add the same notice on every further stuck round.
       [ "$was" = STALLED ] ||
-        post_comment "⏸ pr-review stopped at ${p_head:0:7}: two rounds in a row resolved none of the $open_after open comments. Push a fix, reply, or resolve them by hand.$(footer "$p_head" "$round")"
+        post_comment "⏸ pr-review stopped at ${p_head:0:7}: two rounds in a row resolved none of the $open_after open comments. Push a fix yourself, reply, or resolve them by hand; a Claude session's push won't restart it.$(footer "$p_head" "$round")"
       s_auto="$auto"; s_stall="$stall"; s_session=""; remove_worktree "$dir" ;;
     ROUND-CAP)
       [ "$was" = ROUND-CAP ] ||
-        post_comment "⏸ pr-review stopped at ${p_head:0:7}: $max_rounds automatic rounds in a row, and $open_after comments are still open.$(footer "$p_head" "$round")"
+        post_comment "⏸ pr-review stopped at ${p_head:0:7}: $max_rounds automatic rounds in a row, and $open_after comments are still open. Push a fix yourself, reply, or resolve them by hand; a Claude session's push won't restart it.$(footer "$p_head" "$round")"
       s_auto="$auto"; s_stall="$stall"; s_session=""; remove_worktree "$dir" ;;
   esac
   s_save
@@ -492,7 +521,7 @@ emit() {
 }
 
 cmd_run() {
-  local reason="${2:-new-sha}" chained=0
+  local reason="${2:-new-sha}"
   parse_pr "$1"
   case "$reason" in opened|new-sha|reply|threads-resolved|recheck) ;; *) die "unknown reason: $reason" ;; esac
   mkdir -p "$home/prs" "$home/pending"
@@ -501,18 +530,25 @@ cmd_run() {
 
   if ! lock_take "$home/locks/$key"; then
     # A round is running. Leave it a note; it looks for one before it lets go.
-    echo "$reason" > "$home/pending/$key"
+    queue_reason "$reason"
     sleep 2
     if ! lock_take "$home/locks/$key"; then
       r_status=BUSY; r_note="a round for this PR is running and will pick this up"; emit; return 0
     fi
-    rm -f "$home/pending/$key"
+    if ! stopping; then
+      reason=$(cat "$home/pending/$key" 2>/dev/null || echo "$reason")
+      rm -f "$home/pending/$key"
+    fi
   fi
   held_lock="$home/locks/$key"
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-review.XXXXXX")
   slot_take
 
   while :; do
+    if stopping; then
+      forget_pr
+      r_status=CLOSED; r_message=""; r_note="stopped"; break
+    fi
     round_once "$reason"
     # A follow-up that had nothing to do must not hide the result of the round before it.
     if [ -z "$r_status" ] || [ "$o_status" != SKIPPED ]; then
@@ -520,22 +556,32 @@ cmd_run() {
       r_message="$o_message"; r_note="$o_note"
     fi
     [ -e "$home/pending/$key" ] || break
+    if stopping; then continue; fi
     reason=$(cat "$home/pending/$key" 2>/dev/null || echo new-sha)
     rm -f "$home/pending/$key"
     case "$reason" in opened|new-sha|reply|threads-resolved|recheck) ;; *) reason=new-sha ;; esac
-    chained=$((chained + 1))
-    [ "$chained" -le 3 ] || break
     case "$o_status" in CLOSED|NO-CHECKOUT) break ;; esac
   done
   emit
 }
 
 cmd_stop() {
+  local lock tries=0
   parse_pr "$1"
-  s_load
-  remove_worktree
-  sonar_forget
-  rm -f "$(s_file)" "$home/pending/$key"
+  lock="$home/locks/$key"
+  mkdir -p "$home/pending"
+  trap cleanup EXIT
+  if ! lock_take "$lock"; then
+    echo stop > "$home/pending/$key"
+    kill "$(cat "$lock/child" 2>/dev/null)" 2>/dev/null || true
+    until lock_take "$lock"; do
+      tries=$((tries + 1))
+      if [ "$tries" -ge 40 ]; then echo "stopping $name: its running round will clean up"; return 0; fi
+      sleep 0.25
+    done
+  fi
+  held_lock="$lock"
+  forget_pr
   echo "stopped $name"
 }
 
@@ -575,5 +621,5 @@ case "${1:-}" in
   sweep)  cmd_sweep ;;
   status) cmd_status ;;
   sonar)  if sonar_find; then echo "on: $sq_url, scanner: $sq_scanner"; else echo "off: $sq_note"; fi ;;
-  *)      sed -n '2,31p' "$0"; exit 2 ;;
+  *)      sed -n '2,30p' "$0"; exit 2 ;;
 esac

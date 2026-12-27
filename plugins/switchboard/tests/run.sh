@@ -199,12 +199,22 @@ if group ctl; then
   : > "$STUB/tmux.log"
   "$S/ctl.sh" press landing 2 Enter >/dev/null
   eq "press sends the keys to the pane" "$(grep send-keys "$STUB/tmux.log")" "send-keys -t %30 2 Enter"
+  : > "$STUB/tmux.log"
+  eq "press refuses a partial name, even with one match" "$(agents "boss sid-op $live" "landing sid-a $live"; "$S/ctl.sh" press land Enter >/dev/null 2>&1; echo "$?") $(grep -c send-keys "$STUB/tmux.log")" "1 0"
+  has "and names the close ones" "$("$S/ctl.sh" press land Enter 2>&1)" "Close: landing"
+  has "screen still takes a partial name" "$("$S/ctl.sh" screen land)" "1. Yes"
   out=$("$S/ctl.sh" press landing "rm -rf /" 2>&1); rc=$?
   eq "free text is not a key" "$rc" 1
   out=$("$S/ctl.sh" press landing C-c 2>&1); rc=$?
   eq "neither is Ctrl-C" "$rc" 1
   out=$("$S/ctl.sh" press boss Enter 2>&1); rc=$?
   has "the operator's own pane is off limits" "$out" "operator's own pane"
+
+  for r in "a1 100 old" "b1 300 newest" "c1 200 older"; do
+    set -- $r
+    jq -nc --arg t "$3" --argjson ts "$2" '{type: "reply", ts: $ts, name: "gone", cwd: "/w", text: $t}' > "$H/last/$1.json"
+  done
+  eq "show for an exited session is its newest reply" "$("$S/ctl.sh" show gone | tail -n 1)" "newest"
 
   echo "ctl: new"
   reset; agents "boss sid-op $live"; operator sid-op "$live"

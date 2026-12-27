@@ -7,7 +7,8 @@
 #   ctl.sh list                     running sessions: name, state, tmux window, folder
 #   ctl.sh show <name>              the full last reply (or dialog) of a session
 #   ctl.sh screen <name> [lines]    what the session's tmux pane shows now
-#   ctl.sh press <name> <key>...    press keys in the session's pane (a small fixed set)
+#   ctl.sh press <name> <key>...    press keys in the session's pane (a small fixed set);
+#                                   <name> must be the exact name
 #   ctl.sh new <name> <dir> [prompt]
 #                                   open a Claude session in a new window of the tmux
 #                                   session $SWITCHBOARD_TMUX_SESSION (default: main)
@@ -19,9 +20,9 @@ cmd="${1:-}"
 
 short_dir() { case "$1" in "$HOME"*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 
-# pane_of <name>: sets p_pane and p_window for a running session, or dies
+# pane_of <name> [exact]: sets p_pane and p_window for a running session, or dies
 pane_of() {
-  resolve "$1"
+  resolve "$1" "${2:-}"
   local hit
   hit=$(pane_of_pid "$r_pid") || die "$r_name is not running in a tmux pane"
   p_pane="${hit%% *}"
@@ -88,7 +89,9 @@ show)
     case "$err" in *" matches "*) die "${err#switchboard: }" ;; esac
   fi
   if [ ! -f "$file" ]; then  # a session that has exited: look it up by the name it had
-    file=$(grep -l -F "\"name\":\"$1\"" "$home"/last/*.json 2>/dev/null | head -n 1)
+    file=$(grep -l -F "\"name\":\"$1\"" "$home"/last/*.json 2>/dev/null |
+      while IFS= read -r f; do jq -r '"\(.ts // 0)\t\(input_filename)"' "$f" 2>/dev/null; done |
+      sort -rn | head -n 1 | cut -f2-)
   fi
   [ -n "$file" ] && [ -f "$file" ] || die "nothing recorded for '$1' since the operator started"
   jq -r '"\(.name) · \(.type) · \(.cwd)\n\n\(.text)"' "$file"
@@ -113,7 +116,7 @@ press)
       *) die "key '$k' is not allowed. Allowed: Enter Escape Tab BTab Space Up Down Left Right 0-9 y n" ;;
     esac
   done
-  pane_of "$target"
+  pane_of "$target" exact
   [ "$r_sid" = "$(op session_id)" ] && die "won't press keys in the operator's own pane"
   tmux send-keys -t "$p_pane" "$@"
   printf 'pressed %s in %s (%s)\n' "$*" "$r_name" "$p_window"
@@ -161,7 +164,7 @@ new)
   ;;
 
 *)
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
   [ -z "$cmd" ] || exit 1
   ;;
 esac

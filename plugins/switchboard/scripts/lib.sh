@@ -40,12 +40,17 @@ session_name() {
 
 # resolve <name>: sets r_name, r_sid, r_pid for the session with that name. An exact
 # match wins; otherwise one session whose name contains <name> (any case). Dies otherwise.
+# resolve <name> exact: only an exact match counts.
 resolve() {
-  local all hits n
+  local all hits near n
   all=$(agents)
   hits=$(printf '%s' "$all" | jq -c --arg n "$1" 'map(select(.name == $n))')
   if [ "$(printf '%s' "$hits" | jq length)" != 1 ]; then
-    hits=$(printf '%s' "$all" | jq -c --arg n "$1" 'map(select((.name // "") | ascii_downcase | contains($n | ascii_downcase)))')
+    near=$(printf '%s' "$all" | jq -c --arg n "$1" 'map(select((.name // "") | ascii_downcase | contains($n | ascii_downcase)))')
+    if [ "${2:-}" = exact ] && [ "$hits" = '[]' ] && [ "$near" != '[]' ]; then
+      die "no running session is called exactly '$1'. Close: $(printf '%s' "$near" | jq -r 'map(.name) | join(", ")')"
+    fi
+    hits="$near"
   fi
   n=$(printf '%s' "$hits" | jq length)
   [ "$n" = 0 ] && die "no running session is called '$1'"

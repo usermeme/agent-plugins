@@ -90,7 +90,7 @@ State lives in `~/.claude/switchboard` (`SWITCHBOARD_HOME`): `operator.json`, `i
   prompt. `new` reports `TRUST`, and the operator asks before pressing Enter to trust it.
 - **Dialogs need tmux.** `screen` and `press` work only for sessions running in a tmux pane.
   `press` accepts only `Enter Escape Tab BTab Space Up Down Left Right 0-9 y n`, at most
-  five at a time. It can't type text, and it won't press keys in the operator's own pane.
+  five at a time, and needs the session's exact name. It can't type text, and it won't press keys in the operator's own pane.
 - **A question in a dialog** (`AskUserQuestion`) may not raise a `Notification`. If a session
   goes quiet, ask for `screen <name>`.
 - **One operator** at a time. `ctl.sh register --force` takes over from a live one.
