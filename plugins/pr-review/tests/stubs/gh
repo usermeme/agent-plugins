@@ -4,6 +4,7 @@
 #                 below change it
 #   search.json   the raw GraphQL answer for the watcher's search
 #   diff.txt      what `gh pr diff` prints
+#   diff-refused  if present, `gh pr diff` fails the way it does for a very large PR
 #   state         what `gh pr view --json state` prints (default OPEN)
 #   fail          if present, every call fails
 #   calls.log     one line per call
@@ -64,6 +65,7 @@ case "$1 $2" in
       *) echo "stub gh: unhandled: $*" >&2; exit 1 ;;
     esac ;;
   "pr diff")
+    if [ -e "$STUB/diff-refused" ]; then echo "could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300)" >&2; exit 1; fi
     case "$*" in
       *--name-only*) grep '^+++ b/' "$STUB/diff.txt" | sed 's#^+++ b/##' ;;
       *) cat "$STUB/diff.txt" ;;

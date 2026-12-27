@@ -432,6 +432,67 @@ EOF
   cp "$STUB/pr-14.json" "$STUB/pr-15.json"
   out=$("$S/ctl.sh" run https://github.com/acme/nowhere/pull/15 opened 2>/dev/null)
   eq "no local checkout is NO-CHECKOUT" "$(f status)" "NO-CHECKOUT"
+
+  # ---- PR 31: GitHub refuses the diff
+  git -C "$APP" checkout -q -b big "$c1"
+  mkdir -p "$APP/src"
+  seq 1 40 > "$APP/src/new file.txt"; printf 'x\n' > "$APP/src/é.txt"
+  printf 'one\ntwo\nthree\n--- a/fake\n' > "$APP/a.txt"
+  git -C "$APP" add -A; git -C "$APP" commit -q -m big; big=$(git -C "$APP" rev-parse HEAD)
+  git -C "$APP" checkout -q -b base-moved "$c1"
+  echo later > "$APP/only-on-base.txt"; git -C "$APP" add -A; git -C "$APP" commit -q -m later
+  tip=$(git -C "$APP" rev-parse HEAD); git -C "$APP" checkout -q feat
+  based_on() { setpr "$1" --arg b "$2" '.data.repository.pullRequest.baseRefOid = $b'; }
+  newpr 31 "$big"; based_on 31 "$tip"
+  git -C "$APP" config diff.noprefix true
+  touch "$STUB/diff-refused"
+  reviewer <<'EOF'
+"$PRR" diff > "$STUB/big-diff.out" 2>&1
+cp .pr-review/diff.patch .pr-review/diff-files.txt "$STUB/"
+"$PRR" diff --names > "$STUB/big-names.out" 2>&1
+echo '{"summary":"bad line","comments":[{"path":"src/new file.txt","line":41,"body":"x"}],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit > "$STUB/big-bad-line.out" 2>&1
+echo '{"summary":"one problem","comments":[{"path":"src/new file.txt","line":40,"body":"this breaks"}],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit
+EOF
+  out=$(run 31 opened)
+  eq "a PR whose diff GitHub refuses is still reviewed" "$(f status) $(f round)" "WAITING 1"
+  has "the reviewer is told where the diff is" "$(cat "$STUB/big-diff.out")" "diff:  .pr-review/diff.patch"
+  eq "the index lists each file with its lines added and removed" "$(cut -f 2- "$STUB/diff-files.txt" | tr '\t\n' ' |')" "+2 -1 a.txt|+40 -0 src/new file.txt|+1 -0 src/é.txt|"
+  eq "and the line where it starts in the diff" "$(sed -n "$(sed -n 2p "$STUB/diff-files.txt" | cut -f 1)p" "$STUB/diff.patch")" "diff --git a/src/new file.txt b/src/new file.txt"
+  eq "what the base branch gained since is not in it" "$(LC_ALL=C sort "$STUB/big-names.out" | tr '\n' '|')" "a.txt|src/new file.txt|src/é.txt|"
+  has "comment lines are still checked" "$(cat "$STUB/big-bad-line.out")" "Lines you can comment on in that file: 1-40"
+  git -C "$APP" config --unset diff.noprefix
+
+  newpr 32 "$big"
+  reviewer <<'EOF'
+"$PRR" diff > "$STUB/no-diff.out" 2>&1; echo "rc=$?" >> "$STUB/no-diff.out"
+echo '{"summary":"clean","comments":[],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit
+EOF
+  out=$(run 32 opened)
+  has "with no base commit to compare to, the reviewer gets an error, not an empty diff" "$(tr '\n' ' ' < "$STUB/no-diff.out")" "could not be built from the local checkout rc=1"
+  rm -f "$STUB/diff-refused"
+
+  # ---- a full review again
+  reviewer <<'EOF'
+"$PRR" context > "$STUB/context-full.json"
+echo '{"summary":"clean","comments":[],"threads":[]}' > .pr-review/actions.json
+"$PRR" submit
+EOF
+  n=$(calls); out=$(run 32 recheck)
+  eq "a clean PR is not reviewed again on \"continue\"" "$(f status) $(calls)" "SKIPPED $n"
+  out=$(run 32 full)
+  eq "but it is on full" "$(f status) $(f round) $(calls)" "FINISHED 2 $((n + 1))"
+  eq "as a first look at the whole PR" "$(jq -r '[.mode, .previous] | join(" ")' "$STUB/context-full.json")" "first "
+  out=$(run 31 full)
+  eq "a PR with open comments gets a full review too" "$(f status) $(f round) $(jq -r .mode "$STUB/context-full.json")" "WAITING 2 first"
+  hasnt "in a fresh conversation" "$(grep '^claude -p' "$STUB/calls.log" | tail -1)" "--resume"
+  eq "with its open comments in view, and none counted against the author" "$(jq '.threads_open | length' "$STUB/context-full.json") $(st 31 stall)" "1 0"
+  mkdir -p "$PR_REVIEW_HOME/locks/acme__app__31"; echo $$ > "$PR_REVIEW_HOME/locks/acme__app__31/pid"
+  echo full > "$PR_REVIEW_HOME/pending/acme__app__31"; out=$(run 31 recheck)
+  eq "nothing replaces a full review that is waiting" "$(f status) $(cat "$PR_REVIEW_HOME/pending/acme__app__31")" "BUSY full"
+  rm -rf "$PR_REVIEW_HOME/locks/acme__app__31" "$PR_REVIEW_HOME/pending/acme__app__31"
 fi
 
 # ============================================================================ sonar
@@ -489,6 +550,11 @@ EOF
   has "the scanner gets a token made for this scan" "$(grep '^sonar-scanner' "$STUB/calls.log")" "token=minted-token url=http://localhost:9000"
   has "which is revoked afterwards" "$(cat "$STUB/calls.log")" "/api/user_tokens/revoke"
   eq "the token is not kept on disk" "$(grep -rl minted-token "$PR_REVIEW_HOME")" ""
+
+  touch "$STUB/diff-refused"; : > "$STUB/calls.log"; rm -f "$STUB/scan.properties"
+  newpr 33 "$head_sha"; setpr 33 --arg b "$c1" '.data.repository.pullRequest.baseRefOid = $b'
+  scan_head=$(commit "$APP" scan); head_to 33 "$scan_head"; out=$(run 33 opened); rm -f "$STUB/diff-refused"
+  eq "a PR whose diff GitHub refuses is scanned too" "$(f status) $(scans) $(grep inclusions "$STUB/scan.properties")" "WAITING 1 sonar.inclusions=a.txt"
 
   setpr 20 '.data.repository.pullRequest.reviewThreads.nodes[0].comments.nodes += [{body: "not a bug", author: {login: "me"}}]'
   : > "$STUB/calls.log"; out=$(run 20 reply)

@@ -85,7 +85,7 @@ sonar_run() {
   deadline=$(( $(date +%s) + ${PR_REVIEW_SONAR_TIMEOUT:-600} ))
   sq_note=""
 
-  gh pr diff "$number" -R "$owner_repo" 2>/dev/null > "$tmp/sonar.diff" || { sq_note="could not read the PR's diff"; return 1; }
+  pr_diff "$tmp/sonar.diff" "$wt" "$merge_base" "$p_head" || { sq_note="could not read the PR's diff"; return 1; }
   diff_ranges < "$tmp/sonar.diff" > "$tmp/sonar-ranges.json"
   files=$(jq -r '[ .[].path
       | select(test("(^|/)(tests?|__tests__|e2e|spec)/|\\.(test|spec|e2e-spec)\\.[^/.]+$|_test\\.[^/.]+$|(^|/)test_[^/]+\\.py$") | not)

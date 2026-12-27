@@ -4,8 +4,9 @@
 # the review is over, and the message for the authoring session. State is on disk under
 # $PR_REVIEW_HOME (default ~/.claude/pr-review); no model ever reads it.
 #
-#   ctl.sh run <pr_url> [opened|new-sha|reply|threads-resolved|recheck]
+#   ctl.sh run <pr_url> [opened|new-sha|reply|threads-resolved|recheck|full]
 #       Decide what the PR needs and, if it needs one, run a headless review round.
+#       `full` always reviews the whole PR again, in a fresh conversation.
 #       Prints one JSON line: {url, status, head_sha, round, origin, message, note}
 #         WAITING      comments are open; `message` is for the authoring session
 #         FINISHED     nothing is open; the review is over
@@ -186,7 +187,9 @@ lock_take() {
 stopping() { [ "$(cat "$home/pending/$key" 2>/dev/null)" = stop ]; }
 
 queue_reason() {
-  if [ "$1" != recheck ] && [ "$(cat "$home/pending/$key" 2>/dev/null)" = reply ]; then return 0; fi
+  case "$(cat "$home/pending/$key" 2>/dev/null) $1" in
+    "full "*|"reply opened"|"reply new-sha"|"reply reply"|"reply threads-resolved") return 0 ;;
+  esac
   echo "$1" > "$home/pending/$key"
 }
 
@@ -254,6 +257,16 @@ prepare_worktree() {
   if [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" != "$p_head" ]; then
     o_note="the worktree is not at ${p_head:0:7}"; return 1
   fi
+}
+
+find_merge_base() {
+  local tip
+  merge_base=""
+  tip=$(pj '.base_tip // ""')
+  [ -n "$tip" ] || return 0
+  git -C "$dir" cat-file -e "$tip^{commit}" 2>/dev/null ||
+    git -C "$dir" fetch --quiet "$remote" "$tip" 2>/dev/null || true
+  merge_base=$(git -C "$dir" merge-base "$tip" "$p_head" 2>/dev/null) || merge_base=""
 }
 
 remove_worktree() {
@@ -368,6 +381,7 @@ round_once() {
   awaiting=$(pj '[.threads[] | select(.awaiting)] | length')
   o_round="$s_round"
   resolve_origin
+  if [ "$reason" = full ]; then reviewed=""; s_session=""; fi
 
   if [ "$p_head" != "$reviewed" ]; then
     if [ -z "$reviewed" ]; then mode=first; else mode=round; fi
@@ -409,6 +423,7 @@ round_once() {
   if [ -n "$s_launch_dir" ] && [ "$s_launch_dir" != "$dir" ]; then remove_worktree "$s_launch_dir"; s_session=""; fi
   s_launch_dir="$dir"; s_save
   prepare_worktree || return 0
+  find_merge_base
 
   # Counters. A round is "automatic" when a Claude Code session pushed the commit under
   # review (the hook recorded it). A push from anywhere else is the user's own: it breaks
@@ -432,7 +447,8 @@ round_once() {
   if [ "$mode" != first ]; then prev="$reviewed"; fi
   jq -n --arg id "$id" --arg url "$url" --arg repo "$owner_repo" --argjson number "$number" \
         --arg head "$p_head" --arg previous "$prev" --argjson round "$round" --arg mode "$mode" \
-    '{id: $id, url: $url, repo: $repo, number: $number, head: $head,
+        --arg merge_base "$merge_base" \
+    '{id: $id, url: $url, repo: $repo, number: $number, head: $head, merge_base: $merge_base,
       previous: (if $previous == "" then null else $previous end), round: $round, mode: $mode}' \
     > "$gitdir/pr-review-context.json"
   rm -rf "$wt/.pr-review"; mkdir "$wt/.pr-review"
@@ -480,7 +496,7 @@ round_once() {
   open_after=$(pj '[.threads[] | select(.resolved | not)] | length' "$tmp/pr2.json")
   resolved=$(jq -n --slurpfile b "$tmp/open-before.json" --slurpfile a "$tmp/pr2.json" \
     '[ $a[0].threads[] | select(.resolved | not) | .id ] as $now | [ $b[0][] | select(. as $x | $now | index($x) | not) ] | length')
-  if [ "$(jq length "$tmp/open-before.json")" -gt 0 ]; then
+  if [ "$reason" != full ] && [ "$(jq length "$tmp/open-before.json")" -gt 0 ]; then
     if [ "$resolved" -gt 0 ]; then stall=0; else stall=$((stall + 1)); fi
   fi
 
@@ -523,7 +539,7 @@ emit() {
 cmd_run() {
   local reason="${2:-new-sha}"
   parse_pr "$1"
-  case "$reason" in opened|new-sha|reply|threads-resolved|recheck) ;; *) die "unknown reason: $reason" ;; esac
+  case "$reason" in opened|new-sha|reply|threads-resolved|recheck|full) ;; *) die "unknown reason: $reason" ;; esac
   mkdir -p "$home/prs" "$home/pending"
   trap cleanup EXIT
   r_status=""; r_head=""; r_round=0; r_origin="-"; r_message=""; r_note=""

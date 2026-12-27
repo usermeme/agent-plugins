@@ -70,6 +70,9 @@ If the output is empty or isn't JSON, tell the user in one line and include what
 
 Run `SCRIPTS/ctl.sh reset <url>`, then start a run with reason `recheck`.
 
+If the user asks for a full review of a PR again, start a run with reason `full`. It reviews
+the whole PR even if nothing changed since the last round.
+
 `SCRIPTS/ctl.sh status` lists every tracked PR, if the user asks what is going on.
 
 ## Safety

@@ -69,6 +69,15 @@ people's projects, so the plugin never comments there. Drafts are included.
 
 The watcher follows your 50 newest open PRs.
 
+## Very large PRs
+
+GitHub refuses to return a diff over 300 files or 20,000 lines. The plugin then builds the
+diff from your local checkout, and the reviewer reads it in parts. One reviewer still has to
+read all of it, so smaller PRs get more careful reviews. For a very large one, raise
+`PR_REVIEW_TIMEOUT`.
+
+To have a whole PR reviewed again, ask the listener for a full review.
+
 ## SonarQube
 
 If a SonarQube server is running on this machine, every new PR and every push is scanned

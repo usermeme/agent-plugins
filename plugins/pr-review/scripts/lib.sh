@@ -33,7 +33,7 @@ PR_QUERY='query($owner: String!, $name: String!, $number: Int!, $endCursor: Stri
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      state isDraft title body baseRefName headRefName headRefOid
+      state isDraft title body baseRefName baseRefOid headRefName headRefOid
       author { login }
       comments(last: 40) { nodes { body author { login } } }
       reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes {
@@ -75,11 +75,40 @@ pr_fetch() {
         | .round |= tonumber ] as $marks
     | { viewer: $me, author: $author, state: $p.state, draft: $p.isDraft,
         title: $p.title, body: ($p.body // ""),
-        base: $p.baseRefName, branch: $p.headRefName, head: $p.headRefOid,
+        base: $p.baseRefName, base_tip: ($p.baseRefOid // ""), branch: $p.headRefName, head: $p.headRefOid,
         marker: ($marks | max_by(.round)),
         clean: [ $notes[] | select(test("<!-- pr-review sha=[0-9a-f]+ round=[0-9]+ clean"))
                  | capture("sha=(?<sha>[0-9a-f]+)").sha ],
         threads: $threads }'
+}
+
+local_diff() {
+  local folder="$1" base="$2" head="$3"
+  shift 3
+  [ -n "$base" ] || return 1
+  git -C "$folder" -c core.quotePath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false \
+    diff --no-color --no-ext-diff --no-textconv -M -U3 "$@" "$base" "$head"
+}
+
+pr_diff() {
+  diff_source=github
+  gh pr diff "$number" -R "$owner_repo" > "$1" 2>/dev/null && return 0
+  diff_source=local
+  local_diff "$2" "$3" "$4" > "$1" 2>/dev/null
+}
+
+diff_index() {
+  awk '
+    function flush() { if (path != "") printf "%d\t+%d\t-%d\t%s\n", start, added, removed, path }
+    /^diff --git / { flush(); start = NR; added = 0; removed = 0; hdr = 1
+                     path = $0; sub(/^.* b\//, "", path); next }
+    hdr && /^--- a\// { path = substr($0, 7); sub(/\t.*$/, "", path); next }
+    hdr && /^\+\+\+ b\// { path = substr($0, 7); sub(/\t.*$/, "", path); next }
+    /^@@ / { hdr = 0; next }
+    !hdr && /^\+/ { added++ }
+    !hdr && /^-/ { removed++ }
+    END { flush() }
+  '
 }
 
 diff_ranges() {

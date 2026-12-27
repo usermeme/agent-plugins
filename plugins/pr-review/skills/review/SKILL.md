@@ -21,7 +21,7 @@ the same conversation is resumed for later rounds, so what you learned stays wit
   | Command | Gives you |
   |---|---|
   | `TOOL context` | The PR, the round, the `mode` of this run, SonarQube's results if there are any, and your own comment threads |
-  | `TOOL diff` | The whole PR diff |
+  | `TOOL diff` | The whole PR diff. For a PR too large for GitHub, two files to read instead (see [Very large PRs](#very-large-prs)) |
   | `TOOL diff --since` | Only what changed since the commit you last reviewed |
   | `TOOL diff --names` | The changed files |
   | `TOOL log`, `TOOL log --since` | Commit messages |
@@ -50,8 +50,9 @@ the review is over, and tells the PR's author session what to do.
 ## Every run
 
 1. Run `TOOL context`. Its `mode` says what this run is:
-   - **`first`**: nothing has been reviewed yet. Review the whole PR: `TOOL diff`, then
-     the code around each change.
+   - **`first`**: review the whole PR: `TOOL diff`, then the code around each change. If
+     there are threads already (the user asked for a full review again), decide the open
+     ones too, and don't repeat any of them.
    - **`round`**: there are new commits since `previous`. Go through `threads_open` first,
      then look for new problems in `TOOL diff --since`, with the whole PR as context. If
      you don't remember this PR (a fresh conversation), read `TOOL diff` first.
@@ -73,6 +74,21 @@ the review is over, and tells the PR's author session what to do.
 4. Write `.pr-review/actions.json` and run `TOOL submit`. If it reports problems, fix the
    file and run it again. One successful submit ends the run.
 5. Reply with your summary and stop.
+
+## Very large PRs
+
+GitHub refuses diffs over 300 files or 20,000 lines. `TOOL diff` then saves the diff as
+`.pr-review/diff.patch` and an index of its files as `.pr-review/diff-files.txt`. Each index
+line has the file's first line in `diff.patch`, the lines added and removed, and the path.
+
+- Read the index first, then `diff.patch` in parts with Read's `offset` and `limit`, using
+  the index to jump to a file.
+- Work through **every hand-written source file, migration, schema, contract, and build or
+  release file** in the index. Don't stop at the first problems, and don't sample. Then read
+  the tests of the riskiest logic.
+- Skip lock files, generated code and generated snapshots.
+- In `summary`, name what you did not read. If you read everything but generated files, say
+  that.
 
 ## `.pr-review/actions.json`
 

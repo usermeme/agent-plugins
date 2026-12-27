@@ -4,7 +4,7 @@
 # gets through).
 #
 #   prr.sh context          the PR, the round, the mode, and the reviewer's own threads
-#   prr.sh diff             the whole PR diff
+#   prr.sh diff             the whole PR diff (as a file plus an index if GitHub refuses it)
 #   prr.sh diff --since     only what changed since the last reviewed commit
 #   prr.sh diff --names     the changed files
 #   prr.sh log              the PR's commits
@@ -26,7 +26,7 @@ ctx="$gitdir/pr-review-context.json"
 
 c() { jq -r "$1" "$ctx"; }
 parse_pr "$(c .url)"
-head=$(c .head); previous=$(c '.previous // ""'); round=$(c .round); run_id=$(c .id)
+head=$(c .head); previous=$(c '.previous // ""'); round=$(c .round); run_id=$(c .id); base=$(c '.merge_base // ""')
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-review.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -37,7 +37,22 @@ since_ok() {
     git merge-base --is-ancestor "$previous" HEAD 2>/dev/null
 }
 
-full_diff() { gh pr diff "$number" -R "$owner_repo"; }
+full_diff() { pr_diff "$1" "$top" "$base" "$head"; }
+
+show_diff() {
+  local out="$top/.pr-review"
+  full_diff "$tmp/diff.txt" || die "GitHub did not return the diff, and it could not be built from the local checkout"
+  if [ "$diff_source" = github ]; then cat "$tmp/diff.txt"; return 0; fi
+  [ ! -L "$out" ] && [ ! -L "$out/diff.patch" ] && [ ! -L "$out/diff-files.txt" ] || die ".pr-review must be a plain folder"
+  mkdir -p "$out"
+  cp "$tmp/diff.txt" "$out/diff.patch"
+  diff_index < "$out/diff.patch" > "$out/diff-files.txt"
+  echo "note: GitHub did not return this diff (it refuses very large ones), so it was built from the local checkout."
+  echo "files: $(wc -l < "$out/diff-files.txt" | tr -d ' ')"
+  echo "lines: $(wc -l < "$out/diff.patch" | tr -d ' ')"
+  echo "diff:  .pr-review/diff.patch"
+  echo "index: .pr-review/diff-files.txt (one file per line: its first line in diff.patch, lines added, lines removed, path)"
+}
 
 case "${1:-} ${2:-}" in
   "context ")
@@ -57,7 +72,7 @@ case "${1:-} ${2:-}" in
           | { path, line, was: (.comments[0].body | split("\n")[0] | cut(200)) } ] }' "$tmp/pr.json" ;;
 
   "diff ")
-    full_diff ;;
+    show_diff ;;
 
   "diff --since")
     if since_ok; then
@@ -65,11 +80,13 @@ case "${1:-} ${2:-}" in
     else
       echo "note: the last reviewed commit is not part of this branch any more (force-push or rebase)."
       echo "note: showing the whole PR diff instead."
-      full_diff
+      show_diff
     fi ;;
 
   "diff --names")
-    gh pr diff "$number" -R "$owner_repo" --name-only ;;
+    gh pr diff "$number" -R "$owner_repo" --name-only 2>/dev/null ||
+      local_diff "$top" "$base" "$head" --name-only ||
+      die "GitHub did not return the changed files, and they could not be read from the local checkout" ;;
 
   "log ")
     gh api "repos/$owner_repo/pulls/$number/commits" --paginate \
@@ -136,7 +153,7 @@ case "${1:-} ${2:-}" in
 
     # 3. Comments must sit on lines GitHub accepts: inside a hunk, on the new side.
     n_comments=$(jq '(.comments // []) | length' "$act")
-    if [ "$n_comments" -gt 0 ] && full_diff > "$tmp/diff.txt" 2>/dev/null; then
+    if [ "$n_comments" -gt 0 ] && full_diff "$tmp/diff.txt"; then
       diff_ranges < "$tmp/diff.txt" > "$tmp/ranges.json"
       problems=$(jq -r --slurpfile r "$tmp/ranges.json" '
         (.comments // []) | to_entries[] | .key as $i | .value as $c
