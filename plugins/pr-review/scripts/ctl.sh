@@ -185,6 +185,11 @@ lock_take() {
 
 stopping() { [ "$(cat "$home/pending/$key" 2>/dev/null)" = stop ]; }
 
+queue_reason() {
+  if [ "$1" != recheck ] && [ "$(cat "$home/pending/$key" 2>/dev/null)" = reply ]; then return 0; fi
+  echo "$1" > "$home/pending/$key"
+}
+
 forget_pr() {
   s_load
   remove_worktree
@@ -289,6 +294,8 @@ with_timeout() {
 #                     writable file is .pr-review/actions.json
 reviewer() {
   local args
+  : > "$tmp/claude.json"
+  : > "$tmp/claude.err"
   if stopping; then return 1; fi
   args=(-p --restricted --strict-mcp-config --output-format json --permission-mode dontAsk
         --plugin-dir "$plugin_root" --tools "Read,Glob,Grep,Bash,Write,Edit,Skill")
@@ -300,7 +307,6 @@ reviewer() {
   args+=(--allowedTools "Read" "Glob" "Grep" "Skill" "Edit(//$wt/.pr-review/**)"
          "Bash($PRR context)" "Bash($PRR diff)" "Bash($PRR diff --since)" "Bash($PRR diff --names)"
          "Bash($PRR log)" "Bash($PRR log --since)" "Bash($PRR submit)")
-  : > "$tmp/claude.json"
   ( cd "$wt" && with_timeout "${PR_REVIEW_TIMEOUT:-1800}" claude "${args[@]}" -- "$1" \
       < /dev/null > "$tmp/claude.json" 2> "$tmp/claude.err" ) || return 1
   [ "$(jq -r '.is_error // false' "$tmp/claude.json" 2>/dev/null)" = false ]
@@ -391,6 +397,7 @@ round_once() {
   if [ "$mode" = round ] && [ "$reason" = new-sha ] && [ "$open" -gt 0 ] && at_limit && pushed_by_session "$p_head"; then
     o_status=SKIPPED; o_note="stopped with $open comment(s) open; a session's push does not restart it"; return 0
   fi
+  if [ "$reason" = reply ] && at_limit; then s_auto=0; s_stall=0; fi
 
   if ! resolve_dir; then
     o_status=NO-CHECKOUT
@@ -523,12 +530,15 @@ cmd_run() {
 
   if ! lock_take "$home/locks/$key"; then
     # A round is running. Leave it a note; it looks for one before it lets go.
-    echo "$reason" > "$home/pending/$key"
+    queue_reason "$reason"
     sleep 2
     if ! lock_take "$home/locks/$key"; then
       r_status=BUSY; r_note="a round for this PR is running and will pick this up"; emit; return 0
     fi
-    stopping || rm -f "$home/pending/$key"
+    if ! stopping; then
+      reason=$(cat "$home/pending/$key" 2>/dev/null || echo "$reason")
+      rm -f "$home/pending/$key"
+    fi
   fi
   held_lock="$home/locks/$key"
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/pr-review.XXXXXX")

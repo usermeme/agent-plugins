@@ -30,7 +30,8 @@ An automatic review loop for the GitHub PRs you open.
 A round is **automatic** when a Claude Code session pushed the commit under review. A
 push from a terminal or the GitHub UI is yours: it resets both counters. After a stall or
 the cap, a session's push no longer starts a round. Push yourself, reply on a thread, or
-tell the listener "continue" to reset the counters and go on.
+tell the listener "continue" to reset the counters and go on. Your sessions reply from your
+GitHub account, so a session's reply restarts a stopped review too.
 
 A later push to a finished PR starts a fresh review of the new commits.
 

@@ -6,8 +6,8 @@
 # Events come only from GitHub's own state, polled and compared with the last snapshot:
 #   baseline          first run ever: the PRs that are already open
 #   pr-opened         a PR appeared
-#   new-sha           a PR's head commit changed
-#   reply             you answered one of the reviewer's threads without pushing
+#   new-sha           a PR's head commit changed, with no new reply
+#   reply             you answered one of the reviewer's threads, with or without a push
 #   threads-resolved  the reviewer's last open thread was resolved without a push
 #   pr-closed         a PR was merged or closed (confirmed with a second request)
 #   error             GitHub can't be reached, or another watcher is running
@@ -92,9 +92,9 @@ diff_events() {
     | ($new | map({(.url): .}) | add // {}) as $n
     | ( $new[] | . as $p | $o[$p.url] as $q
         | if $q == null then {type: "pr-opened"} + $p
+          elif (if $q.replies then ($p.replies - $q.replies | length) > 0 else $p.awaiting > ($q.awaiting // 0) end) then {type: "reply"} + $p
           elif $q.head_sha != $p.head_sha then {type: "new-sha", previous_sha: $q.head_sha} + $p
           elif ($q.open_threads // 0) > 0 and $p.open_threads == 0 then {type: "threads-resolved"} + $p
-          elif (if $q.replies then ($p.replies - $q.replies | length) > 0 else $p.awaiting > ($q.awaiting // 0) end) then {type: "reply"} + $p
           else empty end ),
       ( $old[] | select($n[.url] == null) | {type: "pr-closed"} + . )'
 }

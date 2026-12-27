@@ -113,6 +113,11 @@ if group watch; then
   prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"resolved":true,"last_by_reviewer":false}]}]'
   eq "the last open thread resolved by hand is threads-resolved" "$(watch | types)" "threads-resolved:3"
 
+  prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"resolved":false,"last_by_reviewer":true}]}]'
+  watch >/dev/null
+  prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c0","threads":[{"resolved":false,"last_by_reviewer":false}]}]'
+  eq "a push and a reply in the same poll is a reply" "$(watch | types)" "reply:3"
+
   prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"id":"A","resolved":false,"last_by_reviewer":false},{"id":"B","resolved":false,"last_by_reviewer":true}]}]'
   watch >/dev/null
   prs '[{"n":1,"sha":"a2"},{"n":3,"sha":"c1","threads":[{"id":"A","resolved":false,"last_by_reviewer":true},{"id":"B","resolved":false,"last_by_reviewer":false}]}]'
@@ -175,6 +180,7 @@ EOF
   f() { jq -r ".$1" <<<"$out"; }
   st() { jq -r ".$2" "$PR_REVIEW_HOME/prs/acme__app__$1.json" 2>/dev/null; }
   calls() { cat "$STUB/claude.n" 2>/dev/null || echo 0; }
+  left() { ls -d "$APP/.claude/worktrees/pr-review-app-$1" "$PR_REVIEW_HOME"/*/"acme__app__$1"* 2>/dev/null | wc -l | tr -d ' '; }
   WT="$APP/.claude/worktrees/pr-review-app-7"
 fi
 
@@ -314,6 +320,14 @@ EOF
   eq "…it is only counted" "$(jq -r '.threads_open[0].hidden_comments_from_other_people' "$STUB/context-11.json")" "1"
   reply; out=$(run 11 reply)
   eq "a second reply round with nothing resolved is STALLED" "$(f status)" "STALLED"
+  cx=$(commit "$APP" stalled); head_to 11 "$cx"; pushed "$cx"; out=$(run 11 new-sha)
+  eq "a session's push alone doesn't restart it" "$(f status)" "SKIPPED"
+  reply
+  sleep 1 & holder=$!
+  mkdir -p "$PR_REVIEW_HOME/locks/acme__app__11"; echo "$holder" > "$PR_REVIEW_HOME/locks/acme__app__11/pid"
+  echo reply > "$PR_REVIEW_HOME/pending/acme__app__11"
+  out=$(run 11 new-sha); wait "$holder"
+  eq "a reply queued before a session's push restarts it" "$(f status) $(st 11 last_sha) $(st 11 auto) $(st 11 stall)" "WAITING $cx 1 1"
   "$S/ctl.sh" reset https://github.com/acme/app/pull/11 >/dev/null
   eq "reset zeroes the counters" "$(st 11 auto) $(st 11 stall)" "0 0"
 
@@ -341,6 +355,13 @@ EOF
   eq "and the cap applies again" "$(f status)" "ROUND-CAP"
   cx=$(commit "$APP" cap7); head_to 12 "$cx"; out=$(run 12 new-sha)
   eq "your own push restarts it without \"continue\"" "$(f status) $(st 12 auto)" "WAITING 0"
+  for i in 8 9 10; do cx=$(commit "$APP" "cap$i"); head_to 12 "$cx"; pushed "$cx"; out=$(run 12 new-sha); done
+  eq "the cap is reached once more" "$(f status)" "ROUND-CAP"
+  setpr 12 '.data.repository.pullRequest.reviewThreads.nodes[-1].comments.nodes += [{body: "not a bug", author: {login: "me"}}]'
+  out=$(run 12 reply)
+  eq "a reply lifts the cap" "$(f status) $(st 12 auto)" "WAITING 0"
+  cx=$(commit "$APP" cap11); head_to 12 "$cx"; pushed "$cx"; out=$(run 12 new-sha)
+  eq "and the next session's push is reviewed" "$(f status) $(st 12 last_sha) $(st 12 auto)" "WAITING $cx 1"
 
   # ---- PR 16: pushes that arrive while a round runs
   newpr 16 "$c4"; rm -f "$STUB/n16"
@@ -370,7 +391,6 @@ EOF
     wait "$rp"; took=$(( $(date +%s) - t0 ))
     out=$(cat "$T/during.out")
   }
-  left() { ls -d "$APP/.claude/worktrees/pr-review-app-$1" "$PR_REVIEW_HOME"/*/"acme__app__$1"* 2>/dev/null | wc -l | tr -d ' '; }
   newpr 17 "$c4"; stop_during 17
   eq "stopped in its first round: CLOSED, and nothing is left behind" "$(f status) $(left 17)" "CLOSED 0"
   eq "without waiting for the reviewer to finish" "$([ "$took" -lt 10 ] && echo quick || echo "$took s")" "quick"
@@ -404,6 +424,10 @@ EOF
   newpr 14 "$c4"; mkdir -p "$PR_REVIEW_HOME/locks/acme__app__14"; echo $$ > "$PR_REVIEW_HOME/locks/acme__app__14/pid"
   out=$(run 14 opened)
   eq "a PR with a round running is BUSY, and the event is left for that round" "$(f status) $(cat "$PR_REVIEW_HOME/pending/acme__app__14")" "BUSY opened"
+  echo reply > "$PR_REVIEW_HOME/pending/acme__app__14"; out=$(run 14 new-sha)
+  eq "a push doesn't replace a reply that is waiting" "$(f status) $(cat "$PR_REVIEW_HOME/pending/acme__app__14")" "BUSY reply"
+  out=$(run 14 recheck)
+  eq "\"continue\" does" "$(f status) $(cat "$PR_REVIEW_HOME/pending/acme__app__14")" "BUSY recheck"
   rm -rf "$PR_REVIEW_HOME/locks/acme__app__14"
   cp "$STUB/pr-14.json" "$STUB/pr-15.json"
   out=$("$S/ctl.sh" run https://github.com/acme/nowhere/pull/15 opened 2>/dev/null)
@@ -483,6 +507,13 @@ EOF
   has "a report the server rejects is a note" "$(f status) $(f note)" "WAITING the SonarQube scan failed: the server could not process the report"
   echo PENDING > "$STUB/sonar-ce"; PR_REVIEW_SONAR_TIMEOUT=2 fresh 26; rm -f "$STUB/sonar-ce"
   has "a scan that takes too long is a note" "$(f status) $(f note)" "WAITING the SonarQube scan failed: timed out"
+
+  echo PENDING > "$STUB/sonar-ce"; : > "$STUB/calls.log"; newpr 30 "$head_sha"; n=$(calls)
+  PR_REVIEW_SONAR_TIMEOUT=3 run 30 opened > "$T/during.out" & rp=$!
+  i=0; while ! grep -q '/api/ce/task' "$STUB/calls.log" && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+  "$S/ctl.sh" stop https://github.com/acme/app/pull/30 >/dev/null
+  wait "$rp"; rc=$?; rm -f "$STUB/sonar-ce"; out=$(cat "$T/during.out")
+  eq "stopped during the scan: CLOSED, no reviewer, and nothing is left behind" "$rc $(f status) $(calls) $(left 30)" "0 CLOSED $n 0"
 
   PR_REVIEW_SONAR=0 fresh 27
   eq "PR_REVIEW_SONAR=0 turns it off" "$(f status) $(scans) [$(f note)]" "WAITING 0 []"
